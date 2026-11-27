@@ -19,7 +19,7 @@ const tryHelp = "Try '" + progName + " --help' for more information."
 // errNotImplemented marks behaviour that a later stage implements. Reporting it
 // is always preferable to guessing: the failure mode of a half-implemented
 // removal path is data loss (FR-30, NFR-4).
-var errNotImplemented = errors.New("not implemented at stage 0 (see docs/requirements.md §15)")
+var errNotImplemented = errors.New("not implemented at this build stage (see docs/requirements.md §15)")
 
 // usageError is an argument error: the message plus the try-help line (FR-7).
 type usageError struct{ msg string }

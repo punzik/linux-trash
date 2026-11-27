@@ -36,7 +36,7 @@ func TestVersionAndHelp(t *testing.T) {
 		want := "Usage: trash [OPTION]... [FILE]...\n" +
 			"Move the FILE(s) to .trash instead of unlinking them.\n"
 		if out != want {
-			t.Errorf("stdout = %q, want the stage 0 usage block %q", out, want)
+			t.Errorf("stdout = %q, want the usage block %q", out, want)
 		}
 		if errOut != "" {
 			t.Errorf("stderr = %q, want empty", errOut)
@@ -44,13 +44,14 @@ func TestVersionAndHelp(t *testing.T) {
 	})
 }
 
-// TestStage0CannotMoveAnything pins the safety property of stage 0: no operation
+// TestNothingCanBeMovedYet pins the safety property that holds until substage 1c:
+// no operation
 // mode is registered, so no operand can reach a half-implemented removal path
 // (FR-30, NFR-4). Stage 1 removes the empty-map assertion as it registers
 // modeRemove.
 func TestStage0CannotMoveAnything(t *testing.T) {
 	if len(modes) != 0 {
-		t.Errorf("modes map must be empty at stage 0, got %v", modes)
+		t.Errorf("modes map must be empty until substage 1c, got %v", modes)
 	}
 	for _, argv := range [][]string{
 		{"file"},
@@ -68,8 +69,8 @@ func TestStage0CannotMoveAnything(t *testing.T) {
 		if out != "" {
 			t.Errorf("run(%v) stdout = %q, want empty: nothing may be reported as done", argv, out)
 		}
-		if !strings.Contains(errOut, "not implemented at stage 0") {
-			t.Errorf("run(%v) stderr = %q, want the stage 0 notice", argv, errOut)
+		if !strings.Contains(errOut, "not implemented at this build stage") {
+			t.Errorf("run(%v) stderr = %q, want the not-implemented notice", argv, errOut)
 		}
 	}
 }
@@ -89,11 +90,24 @@ func TestUsageErrorsPrintTryHelp(t *testing.T) {
 	}
 }
 
-// TestNotImplementedDoesNotPrintTryHelp: the stage 0 notice is not an argument
+// TestNotImplementedDoesNotPrintTryHelp: the not-implemented notice is not an argument
 // error, so the try-help line would be misleading (FR-7).
 func TestNotImplementedDoesNotPrintTryHelp(t *testing.T) {
 	_, _, errOut := runOnce(t, "file")
 	if strings.Contains(errOut, "Try 'trash --help'") {
 		t.Errorf("stderr = %q, want no try-help line for a not-implemented notice", errOut)
+	}
+}
+
+func TestMountinfoPathOverride(t *testing.T) {
+	// §6: TRASH_MOUNTINFO redirects the table for tests, anything else is the
+	// kernel table.
+	t.Setenv("TRASH_MOUNTINFO", "")
+	if got := mountinfoPath(); got != "/proc/self/mountinfo" {
+		t.Errorf("mountinfoPath() with an empty override = %q", got)
+	}
+	t.Setenv("TRASH_MOUNTINFO", "/tmp/table")
+	if got := mountinfoPath(); got != "/tmp/table" {
+		t.Errorf("mountinfoPath() with an override = %q, want /tmp/table", got)
 	}
 }

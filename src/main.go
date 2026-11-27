@@ -11,7 +11,24 @@ package main
 import (
 	"io"
 	"os"
+	"time"
 )
+
+// mountinfoPath is the mount table the engine reads for FR-20 and FR-29.
+// TRASH_MOUNTINFO points it at a synthetic table in tests (§6); production uses
+// the kernel's table. The consumed-by note: the resolver of substage 1b/1c calls
+// it, there is no other reader.
+func mountinfoPath() string {
+	if p := os.Getenv("TRASH_MOUNTINFO"); p != "" {
+		return p
+	}
+	return "/proc/self/mountinfo"
+}
+
+// trashTime is the clock used for the timestamp in trash names (FR-31). It is the
+// only mutable global in the program (NFR-9), so the fixed-clock test of AC-13
+// replaces exactly one thing.
+var trashTime = func() time.Time { return time.Now().UTC() }
 
 // modeFunc runs one operation mode and returns the exit code.
 type modeFunc func(o *options, stdin io.Reader, stdout, stderr io.Writer) int
