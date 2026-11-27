@@ -1,0 +1,12 @@
+{
+  "case": "dir-d-nonempty",
+  "program": "rm",
+  "program_version": "rm (GNU coreutils) 9.11",
+  "env": "LC_ALL=C, stdin=/dev/null, cwd=scratch",
+  "args_b64": "LWQAbm4A",
+  "operand_b64": "",
+  "setup_b64": "bWtkaXIgLXAgbm4vc3Vi",
+  "exit": 1,
+  "stdout_b64": "",
+  "stderr_b64": "cm06IGNhbm5vdCByZW1vdmUgJ25uJzogRGlyZWN0b3J5IG5vdCBlbXB0eQo="
+}

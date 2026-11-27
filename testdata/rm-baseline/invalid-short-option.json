@@ -1,0 +1,12 @@
+{
+  "case": "invalid-short-option",
+  "program": "rm",
+  "program_version": "rm (GNU coreutils) 9.11",
+  "env": "LC_ALL=C, stdin=/dev/null, cwd=scratch",
+  "args_b64": "LW4AZgA=",
+  "operand_b64": "",
+  "setup_b64": "dG91Y2ggZg==",
+  "exit": 1,
+  "stdout_b64": "",
+  "stderr_b64": "cm06IGludmFsaWQgb3B0aW9uIC0tICduJwpUcnkgJ3JtIC0taGVscCcgZm9yIG1vcmUgaW5mb3JtYXRpb24uCg=="
+}

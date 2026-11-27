@@ -1,0 +1,12 @@
+{
+  "case": "version-then-dashdash",
+  "program": "rm",
+  "program_version": "rm (GNU coreutils) 9.11",
+  "env": "LC_ALL=C, stdin=/dev/null, cwd=scratch",
+  "args_b64": "LS12ZXJzaW9uAC0tAGYA",
+  "operand_b64": "",
+  "setup_b64": "dHJ1ZQ==",
+  "exit": 0,
+  "stdout_b64": "cm0gKEdOVSBjb3JldXRpbHMpIDkuMTEKUGFja2FnZWQgYnkgaHR0cHM6Ly9uaXhvcy5vcmcKQ29weXJpZ2h0IChDKSAyMDI2IEZyZWUgU29mdHdhcmUgRm91bmRhdGlvbiwgSW5jLgpMaWNlbnNlIEdQTHYzKzogR05VIEdQTCB2ZXJzaW9uIDMgb3IgbGF0ZXIgPGh0dHBzOi8vZ251Lm9yZy9saWNlbnNlcy9ncGwuaHRtbD4uClRoaXMgaXMgZnJlZSBzb2Z0d2FyZTogeW91IGFyZSBmcmVlIHRvIGNoYW5nZSBhbmQgcmVkaXN0cmlidXRlIGl0LgpUaGVyZSBpcyBOTyBXQVJSQU5UWSwgdG8gdGhlIGV4dGVudCBwZXJtaXR0ZWQgYnkgbGF3LgoKV3JpdHRlbiBieSBQYXVsIFJ1YmluLCBEYXZpZCBNYWNLZW56aWUsIFJpY2hhcmQgTS4gU3RhbGxtYW4sCmFuZCBKaW0gTWV5ZXJpbmcuCg==",
+  "stderr_b64": ""
+}

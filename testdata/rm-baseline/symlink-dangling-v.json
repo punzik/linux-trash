@@ -1,0 +1,12 @@
+{
+  "case": "symlink-dangling-v",
+  "program": "rm",
+  "program_version": "rm (GNU coreutils) 9.11",
+  "env": "LC_ALL=C, stdin=/dev/null, cwd=scratch",
+  "args_b64": "LXYAc2wA",
+  "operand_b64": "",
+  "setup_b64": "bG4gLXMgbm8tdGFyZ2V0IHNs",
+  "exit": 0,
+  "stdout_b64": "cmVtb3ZlZCAnc2wnCg==",
+  "stderr_b64": ""
+}

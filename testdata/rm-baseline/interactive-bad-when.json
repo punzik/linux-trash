@@ -1,0 +1,12 @@
+{
+  "case": "interactive-bad-when",
+  "program": "rm",
+  "program_version": "rm (GNU coreutils) 9.11",
+  "env": "LC_ALL=C, stdin=/dev/null, cwd=scratch",
+  "args_b64": "LS1pbnRlcmFjdGl2ZT1zb21ldGltZXMAZgA=",
+  "operand_b64": "",
+  "setup_b64": "dG91Y2ggZg==",
+  "exit": 1,
+  "stdout_b64": "",
+  "stderr_b64": "cm06IGludmFsaWQgYXJndW1lbnQgJ3NvbWV0aW1lcycgZm9yICctLWludGVyYWN0aXZlJwpWYWxpZCBhcmd1bWVudHMgYXJlOgogIC0gJ25ldmVyJywgJ25vJywgJ25vbmUnCiAgLSAnb25jZScKICAtICdhbHdheXMnLCAneWVzJwpUcnkgJ3JtIC0taGVscCcgZm9yIG1vcmUgaW5mb3JtYXRpb24uCg=="
+}

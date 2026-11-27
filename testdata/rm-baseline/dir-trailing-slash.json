@@ -1,0 +1,12 @@
+{
+  "case": "dir-trailing-slash",
+  "program": "rm",
+  "program_version": "rm (GNU coreutils) 9.11",
+  "env": "LC_ALL=C, stdin=/dev/null, cwd=scratch",
+  "args_b64": "ZC8A",
+  "operand_b64": "",
+  "setup_b64": "bWtkaXIgZA==",
+  "exit": 1,
+  "stdout_b64": "",
+  "stderr_b64": "cm06IGNhbm5vdCByZW1vdmUgJ2QvJzogSXMgYSBkaXJlY3RvcnkK"
+}

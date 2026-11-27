@@ -1,0 +1,12 @@
+{
+  "case": "dup-operand",
+  "program": "rm",
+  "program_version": "rm (GNU coreutils) 9.11",
+  "env": "LC_ALL=C, stdin=/dev/null, cwd=scratch",
+  "args_b64": "LXYAZHVwAGR1cAA=",
+  "operand_b64": "",
+  "setup_b64": "dG91Y2ggZHVw",
+  "exit": 1,
+  "stdout_b64": "cmVtb3ZlZCAnZHVwJwo=",
+  "stderr_b64": "cm06IGNhbm5vdCByZW1vdmUgJ2R1cCc6IE5vIHN1Y2ggZmlsZSBvciBkaXJlY3RvcnkK"
+}

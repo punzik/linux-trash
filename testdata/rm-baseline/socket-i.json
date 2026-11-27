@@ -1,0 +1,12 @@
+{
+  "case": "socket-i",
+  "program": "rm",
+  "program_version": "rm (GNU coreutils) 9.11",
+  "env": "LC_ALL=C, stdin=/dev/null, cwd=scratch",
+  "args_b64": "LWkAc29jawA=",
+  "operand_b64": "",
+  "setup_b64": "cHl0aG9uMyAtYyAiaW1wb3J0IHNvY2tldDtzPXNvY2tldC5zb2NrZXQoc29ja2V0LkFGX1VOSVgpO3MuYmluZChcInNvY2tcIiki",
+  "exit": 0,
+  "stdout_b64": "",
+  "stderr_b64": "cm06IHJlbW92ZSBzb2NrZXQgJ3NvY2snPyA="
+}

@@ -1,0 +1,12 @@
+{
+  "case": "q-esc-print-esc",
+  "program": "rm",
+  "program_version": "rm (GNU coreutils) 9.11",
+  "env": "LC_ALL=C, stdin=/dev/null, cwd=scratch",
+  "args_b64": "LXYALS0ACmFiYwkA",
+  "operand_b64": "CmFiYwk=",
+  "setup_b64": "cHl0aG9uMyAtYyAnaW1wb3J0IGJhc2U2NCxvcztvcy5jbG9zZShvcy5vcGVuKGJhc2U2NC5iNjRkZWNvZGUoIkNtRmlZd2s9IikuZGVjb2RlKCJ1dGYtOCIsInN1cnJvZ2F0ZWVzY2FwZSIpLG9zLk9fQ1JFQVR8b3MuT19XUk9OTFkpKSc=",
+  "exit": 0,
+  "stdout_b64": "cmVtb3ZlZCAnJyQnXG4nJ2FiYyckJ1x0Jwo=",
+  "stderr_b64": ""
+}

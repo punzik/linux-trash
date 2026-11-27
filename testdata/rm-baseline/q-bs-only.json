@@ -1,0 +1,12 @@
+{
+  "case": "q-bs-only",
+  "program": "rm",
+  "program_version": "rm (GNU coreutils) 9.11",
+  "env": "LC_ALL=C, stdin=/dev/null, cwd=scratch",
+  "args_b64": "LXYALS0AXFwA",
+  "operand_b64": "XFw=",
+  "setup_b64": "cHl0aG9uMyAtYyAnaW1wb3J0IGJhc2U2NCxvcztvcy5jbG9zZShvcy5vcGVuKGJhc2U2NC5iNjRkZWNvZGUoIlhGdz0iKS5kZWNvZGUoInV0Zi04Iiwic3Vycm9nYXRlZXNjYXBlIiksb3MuT19DUkVBVHxvcy5PX1dST05MWSkpJw==",
+  "exit": 0,
+  "stdout_b64": "cmVtb3ZlZCAnXFwnCg==",
+  "stderr_b64": ""
+}

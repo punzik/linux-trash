@@ -1,0 +1,12 @@
+{
+  "case": "once-recursive",
+  "program": "rm",
+  "program_version": "rm (GNU coreutils) 9.11",
+  "env": "LC_ALL=C, stdin=/dev/null, cwd=scratch",
+  "args_b64": "LUkALXIAcgA=",
+  "operand_b64": "",
+  "setup_b64": "bWtkaXIgLXAgci9h",
+  "exit": 0,
+  "stdout_b64": "",
+  "stderr_b64": "cm06IHJlbW92ZSAxIGFyZ3VtZW50IHJlY3Vyc2l2ZWx5PyA="
+}

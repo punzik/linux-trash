@@ -1,0 +1,12 @@
+{
+  "case": "unrecognized-option",
+  "program": "rm",
+  "program_version": "rm (GNU coreutils) 9.11",
+  "env": "LC_ALL=C, stdin=/dev/null, cwd=scratch",
+  "args_b64": "LS1ib2d1cwA=",
+  "operand_b64": "",
+  "setup_b64": "dHJ1ZQ==",
+  "exit": 1,
+  "stdout_b64": "",
+  "stderr_b64": "cm06IHVucmVjb2duaXplZCBvcHRpb24gJy0tYm9ndXMnClRyeSAncm0gLS1oZWxwJyBmb3IgbW9yZSBpbmZvcm1hdGlvbi4K"
+}

@@ -2,7 +2,7 @@
 
 - **Status:** Approved
 - **Clarification mode:** Standard
-- **Date / revision:** 2026-11-27, rev.3 (замечания учтены: режимные опции вместо подкоманд; референс `rm` из исходников; плоская структура `src/`)
+- **Date / revision:** 2026-11-27, rev.4 (rev.3: режимные опции вместо подкоманд, референс `rm` из исходников, плоская структура `src/`; rev.4: ревизия FR-2b по итогам ревью этапа 0, добавлен X-9)
 - **Платформа:** Linux (amd64/arm64); референс поведения — GNU coreutils `rm` 9.11, исходники в `work/coreutils` @ `f73b4c9e7202a5af082e2a44729db04df3e803b9` (gitignored)
 - **Идентификаторы требований (FR/NFR/AC/D/A/Q) стабильны:** правки вносятся ревизией формулировки, а не перенумерацией.
 
@@ -49,7 +49,9 @@
 - **FR-1:** Базовый синтаксис `trash [OPTION]... [FILE]...` — **в точности** грамматика `rm`, без позиционных подкоманд. Режим операции выбирается исключительно длинными опциями: `--list`, `--restore`, `--purge`, `--fsck`, `--init` (не более одной за вызов).
 - **FR-2:** Контракт `rm` сохраняется полностью: ни один корректный argv `rm` не содержит перечисленные режимные опции (`rm` отвергает их как `unrecognized option`), поэтому конфликтов с именами файлов нет. Операнд, начинающийся с `-`, экранируется через `--` или `./` — как в `rm`.
 - **FR-2a:** Две и более режимные опции одновременно → `trash: option --restore cannot be combined with --list`, exit 1.
-- **FR-2b:** `--restore|--purge|--fsck|--init` отвергают `--recursive|-r|-R`, `-d|--dir`, `-i`, `-I`, `--interactive`: `trash: option --restore cannot be combined with -r`, exit 1. Разрешены с режимными опциями: `-f` (для `--restore`, `--purge`, `--init`), `-v` (для `--init`), `--json` (только `--list`).
+- **FR-2b:** Режимные опции отвергают опции поведения удаления (rev.4: список закрытый, реализация обязана совпадать с ним): `-r|-R|--recursive`, `-d|--dir`, `-i`, `-I`, `--interactive`, `--one-file-system`, `--allow-mounted-subtrees`, `--fail-fast`, `--dry-run`. Формат: `trash: option --restore cannot be combined with -r`, exit 1.
+  `-f` разрешена только с `--remove`(по умолчанию), `--restore`, `--purge`, `--init`; `-v` — только с удалением и `--init`; иначе та же форма ошибки (`option -f cannot be combined with --list`).
+  Опции-селекторы требуют своего режима: `--json|--fs|--state` → `--list`; `--path|--to` → `--restore`; `--older-than` → `--purge`; `--compact` → `--fsck`; `--all` → `--list|--restore|--purge`. Без режима: `trash: option --json requires --list` и т.п., exit 1.
 - **FR-2c:** `--all` без `--list|--restore|--purge` → ошибка использования, exit 1.
 - **FR-2d:** Все режимные опции и `--dry-run`/`--allow-mounted-subtrees`/`--fail-fast` — расширения; в `--help` и man-странице выводятся отдельным блоком `EXTENSIONS (not part of rm)`.
 - **FR-3:** Поддерживаются: `-f|--force`, `-i`, `-I`, `--interactive[=WHEN]` (WHEN ∈ `never|no|none|once|always|yes`; без WHEN — `always`), `-r|-R|--recursive`, `-d|--dir`, `-v|--verbose`, `--one-file-system`, `--preserve-root[=all]`, `--no-preserve-root`, `--help`, `--version`, terminator `--`, группировка коротких опций (`-rf`), повторяющиеся опции (последняя значима: `-f -i` → спрашиваем и `ignore_missing_files` сброшен; `-i -f` → не спрашиваем и отсутствующие игнорируются).
@@ -63,7 +65,7 @@
 - **FR-7:** Ошибки разбора: `trash: unrecognized option '--bogus'` / `trash: invalid option -- 'n'` + `Try 'trash --help' for more information.`, exit 1. Перед выводом usage выполняется `diagnose_leading_hyphen`: если среди аргументов есть `-xxx`, соответствующий существующему файлу → `Try 'trash ./-xxx' to remove the file '-xxx'.` Операндов нет и нет `-f` → `trash: missing operand` + строка try-help, exit 1.
 - **FR-8:** `-f`: `ignore_missing_files` подавляет ошибку при errno ∈ {`ENOENT`, `ENOTDIR`, `EILSEQ`, `EINVAL`}, а также при `EROFS`, если объект действительно отсутствует (`remove.c:346-350`, `remove.c:405-414`). `-f` не подавляет прочие ошибки (`Is a directory` остаётся ошибкой) и отключает промпты.
 - **FR-9:** Операнд-каталог без `-r|-d`: `trash: cannot move 'd': Is a directory`, exit 1. `-d` для непустого каталога → `Directory not empty`. `-d` для пустого каталога — успешное перемещение. `-r` перемещает каталог со всем содержимым.
-- **FR-10:** Котирование имён в `-v` и сообщениях — GNU shell-escape: `'...'`, внутренний `'` как `'\''`, управляющие символы как `$'\n'` (референс: `removed 'a'$'\n''b'`).
+- **FR-10:** Котирование имён в `-v` и сообщениях — GNU shell-escape: `'...'`, внутренний `'` как `'\''`, управляющие символы как `$'\n'` (референс: `removed 'a'$'\n''b'`). Детали, зафиксированные корпусом: форма `"..."` выбирается, если имя содержит `'` и все его байты безопасны внутри двойных кавычек (`#` и `~` — только в позиции 0); при наличии не printable-байта имя рендерится одним single-quoted сегментом, закрываемым вокруг каждого `$'...'`, а одиночная кавычка выносится как backslash-quote вне кавычек (из-за чего имя, начинающееся с не printable-байта, получает пустой ведущий сегмент).
 - **FR-11:** `-v` → stdout, одна строка на верхнеуровневый перемещённый операнд: `trashed '<arg>' -> '<absolute trash path>'` (D-14: для `-r`-дерева одна строка).
 - **FR-12:** Промпты пишутся в **stderr**, ответ читается из stdin (`remove.c:264-321`). Первый символ ответа `y`/`Y` = согласие; всё остальное, включая EOF, = отказ. Тексты:
   - `trash: remove %s %s? ` / `trash: remove write-protected %s %s? `, где `%s` — тип объекта: `regular file`, `regular empty file`, `directory`, `symbolic link`, `fifo`, `socket`, `character special file`, `block special file`;
@@ -239,6 +241,7 @@
 | X-6 | Перемещение занятого исполняемого файла разрешено (`rm` даёт `ETXTBSY`) | `rename` этого не требует |
 | X-7 | Расширения `--list\|--restore\|--purge\|--fsck\|--init\|--dry-run\|--allow-mounted-subtrees\|--fail-fast` | функции корзины |
 | X-8 | Отдельный индекс `.trash/<uid>/index.jsonl` | требование пользователя |
+| X-9 | Котирование имён всегда в C-locale семантике: байты ≥ 0x80 выводятся как \NNN; rm в UTF-8 locale печатает их буквально | стабильный вывод у скриптов (NFR-8); проверено корпусом `q-utf8-accent`, `q-nonutf8` |
 
 ## 12. Acceptance criteria
 
@@ -340,3 +343,4 @@ work/                     # coreutils как референс (gitignored)
 | 2 | продолжать с остальными операндами (exit 1 в конце) + `--fail-fast`; `.trash` `1777` + `<uid>/0700` + проверки безопасности; `--list` по умолчанию = из cwd; `/` — отказ безусловно, `--no-preserve-root` no-op |
 | 3 | **отменить позиционные подкоманды** → только `--list`, `--restore`, `--purge`, `--fsck`, `--init`; склонировать `coreutils` в `work/` (gitignore) и использовать исходники `rm` как референс; **упростить структуру: всё в `src/` без подпапок** |
 | 4 | Q-1: поддерево с монтированиями **отклонять**; подтвердить `--init`, summary в `--list`, строгость `--purge`, `--restore` без выбора = ошибка, `--dry-run`; **ТЗ одобрен** |
+| rev.4 | Ревью этапа 0 (FAIL, major): FR-2b переписан закрытым списком (реализация была шире формулировки); добавлен X-9 (котирование в C-locale); корпус quoting расширен до 60 имён, включая brute-force набор из `a`, `'`, `"`, backslash и `\001` |

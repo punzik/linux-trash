@@ -1,0 +1,12 @@
+{
+  "case": "preserve-root-bad-arg",
+  "program": "rm",
+  "program_version": "rm (GNU coreutils) 9.11",
+  "env": "LC_ALL=C, stdin=/dev/null, cwd=scratch",
+  "args_b64": "LS1wcmVzZXJ2ZS1yb290PW5vcGUAZgA=",
+  "operand_b64": "",
+  "setup_b64": "dG91Y2ggZg==",
+  "exit": 1,
+  "stdout_b64": "",
+  "stderr_b64": "cm06IHVucmVjb2duaXplZCAtLXByZXNlcnZlLXJvb3QgYXJndW1lbnQ6ICdub3BlJwo="
+}

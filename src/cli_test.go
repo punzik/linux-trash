@@ -1,0 +1,229 @@
+package main
+
+import (
+	"errors"
+	"testing"
+)
+
+// optWith builds an options value in which the given canonical option ids were
+// explicitly present on the command line.
+func optWith(ids ...string) *options {
+	o := newOptions()
+	for _, id := range ids {
+		o.mark(id)
+	}
+	return o
+}
+
+func TestCheckOptionConflicts(t *testing.T) {
+	tests := []struct {
+		name    string
+		given   []string
+		wantErr string // "" means the combination is allowed
+	}{
+		// Plain rm-compatible invocations never conflict.
+		{"bare", nil, ""},
+		{"removal flags", []string{"-f", "-r", "-v", "-d", "--one-file-system", "--dry-run", "--fail-fast", "--allow-mounted-subtrees"}, ""},
+
+		// FR-2a: at most one mode option, deterministic wording.
+		{"list+restore", []string{"--list", "--restore"}, "option --restore cannot be combined with --list"},
+		{"restore+list", []string{"--restore", "--list"}, "option --restore cannot be combined with --list"},
+		{"purge+list+init", []string{"--purge", "--list", "--init"}, "option --init cannot be combined with --list"},
+		{"fsck+init", []string{"--fsck", "--init"}, "option --init cannot be combined with --fsck"},
+
+		// FR-2b: removal behaviour cannot be mixed with a mode.
+		{"list+-r", []string{"--list", "-r"}, "option --list cannot be combined with -r"},
+		{"restore+-d", []string{"--restore", "-d"}, "option --restore cannot be combined with -d"},
+		{"purge+-i", []string{"--purge", "-i"}, "option --purge cannot be combined with -i"},
+		{"fsck+-I", []string{"--fsck", "-I"}, "option --fsck cannot be combined with -I"},
+		{"init+--interactive", []string{"--init", "--interactive"}, "option --init cannot be combined with --interactive"},
+		{"list+--dry-run", []string{"--list", "--dry-run"}, "option --list cannot be combined with --dry-run"},
+		{"fsck+--fail-fast", []string{"--fsck", "--fail-fast"}, "option --fsck cannot be combined with --fail-fast"},
+
+		// FR-2b: -f and -v are allowed only with the modes that use them.
+		{"restore+-f", []string{"--restore", "-f"}, ""},
+		{"purge+-f", []string{"--purge", "-f"}, ""},
+		{"init+-v", []string{"--init", "-v"}, ""},
+		{"list+-f", []string{"--list", "-f"}, "option -f cannot be combined with --list"},
+		{"fsck+-f", []string{"--fsck", "-f"}, "option -f cannot be combined with --fsck"},
+		{"list+-v", []string{"--list", "-v"}, "option -v cannot be combined with --list"},
+
+		// FR-2c: selector options need their mode.
+		{"json alone", []string{"--json"}, "option --json requires --list"},
+		{"all alone", []string{"--all"}, "option --all requires --list, --restore or --purge"},
+		{"state alone", []string{"--state"}, "option --state requires --list"},
+		{"path alone", []string{"--path"}, "option --path requires --restore"},
+		{"to alone", []string{"--to"}, "option --to requires --restore"},
+		{"older-than alone", []string{"--older-than"}, "option --older-than requires --purge"},
+		{"compact alone", []string{"--compact"}, "option --compact requires --fsck"},
+
+		// Selector options next to the right mode.
+		{"list+json+all", []string{"--list", "--json", "--all"}, ""},
+		{"restore+all+path+to", []string{"--restore", "--all", "--path", "--to"}, ""},
+		{"purge+all+older-than", []string{"--purge", "--all", "--older-than"}, ""},
+		{"fsck+compact", []string{"--fsck", "--compact"}, ""},
+
+		// Selector options next to the wrong mode.
+		{"list+path", []string{"--list", "--path"}, "option --path cannot be combined with --list"},
+		{"list+compact", []string{"--list", "--compact"}, "option --compact cannot be combined with --list"},
+		{"init+all", []string{"--init", "--all"}, "option --all cannot be combined with --init"},
+		{"purge+json", []string{"--purge", "--json"}, "option --json cannot be combined with --purge"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := checkOptionConflicts(optWith(tc.given...))
+			switch {
+			case tc.wantErr == "" && err != nil:
+				t.Errorf("checkOptionConflicts(%v) = %v, want no error", tc.given, err)
+			case tc.wantErr != "" && err == nil:
+				t.Errorf("checkOptionConflicts(%v) = nil, want %q", tc.given, tc.wantErr)
+			case tc.wantErr != "" && err.Error() != tc.wantErr:
+				t.Errorf("checkOptionConflicts(%v) = %q, want %q", tc.given, err.Error(), tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestOptionTableIsWellFormed(t *testing.T) {
+	byID := map[string]bool{}
+	byLong := map[string]bool{}
+	for _, s := range optionTable {
+		if byID[s.id] {
+			t.Errorf("duplicate option id %q", s.id)
+		}
+		byID[s.id] = true
+		if s.id != "" && s.id[0] == '-' && !s.ext && s.long == "" && s.shorts == "" {
+			t.Errorf("option %q has neither a long nor a short form", s.id)
+		}
+		if s.long != "" {
+			if byLong[s.long] {
+				t.Errorf("duplicate long name %q", s.long)
+			}
+			byLong[s.long] = true
+			if want := "--" + s.long; s.shorts == "" && s.id != want && !isShortPreferred(s.id, want) {
+				t.Errorf("option %q: expected id %q for a long-only option", s.id, want)
+			}
+		}
+		if s.fr == "" {
+			t.Errorf("option %q must reference its requirement (FR/NFR id)", s.id)
+		}
+	}
+	// -i and -I are short-only in rm, exactly like the corpus expects.
+	for _, id := range []string{"-i", "-I"} {
+		if optionByLong(id) != nil {
+			t.Errorf("%s must not be reachable as a long option", id)
+		}
+		if optionByShort(id[1]) == nil {
+			t.Errorf("%s missing from the table", id)
+		}
+	}
+}
+
+// isShortPreferred accepts the ids that intentionally use the short form even
+// though a long name exists (rm prints -r, -f, -v, -d).
+func isShortPreferred(id, longID string) bool {
+	return id == "-r" || id == "-f" || id == "-v" || id == "-d" || id == "---presume-input-tty"
+}
+
+func TestParseArgsStage0(t *testing.T) {
+	tests := []struct {
+		name    string
+		argv    []string
+		wantErr string // "" means success
+		special special
+		notImpl bool
+	}{
+		{"version", []string{"--version"}, "", specialVersion, false},
+		{"help", []string{"--help"}, "", specialHelp, false},
+		{"no args", nil, "", specialNone, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			o, err := parseArgs(tc.argv)
+			if err != nil {
+				t.Fatalf("parseArgs(%v) = %v, want success", tc.argv, err)
+			}
+			if o.special != tc.special {
+				t.Errorf("special = %v, want %v", o.special, tc.special)
+			}
+		})
+	}
+}
+
+// TestParseArgsInformationalOptionsStopParsing pins the getopt behaviour that
+// stage 0 already reproduces: --help and --version act where they appear, so a
+// later bad option is never seen while an earlier one still fails. Recorded
+// from rm 9.11 in version-then-bogus, bogus-then-version, help-then-bogus and
+// bogus-then-help; the stage 1 parser must keep these four behaviours.
+func TestParseArgsInformationalOptionsStopParsing(t *testing.T) {
+	// getopt permutes operands, so an operand or an earlier valid option does
+	// not hide a later --version (corpus: f-then-version, operand-then-version).
+	if o, err := parseArgs([]string{"-f", "--version"}); err != nil || o.special != specialVersion {
+		t.Errorf(`parseArgs("-f --version") = %v, %v; want version, no error`, o, err)
+	}
+	if o, err := parseArgs([]string{"file", "--version"}); err != nil || o.special != specialVersion {
+		t.Errorf(`parseArgs("file --version") = %v, %v; want version, no error`, o, err)
+	}
+	if o, err := parseArgs([]string{"--version", "--", "file"}); err != nil || o.special != specialVersion {
+		t.Errorf(`parseArgs("--version -- file") = %v, %v; want version, no error`, o, err)
+	}
+	// After "--" an option-looking word is an operand (corpus: dashdash-version).
+	if _, err := parseArgs([]string{"--", "--version", "file"}); !errors.Is(err, errNotImplemented) {
+		t.Errorf(`parseArgs("-- --version file") = %v, want errNotImplemented`, err)
+	}
+	if o, err := parseArgs([]string{"--version", "--bogus"}); err != nil || o.special != specialVersion {
+		t.Errorf(`parseArgs("--version --bogus") = %v, %v; want version, no error`, o, err)
+	}
+	if o, err := parseArgs([]string{"--help", "--bogus"}); err != nil || o.special != specialHelp {
+		t.Errorf(`parseArgs("--help --bogus") = %v, %v; want help, no error`, o, err)
+	}
+	if _, err := parseArgs([]string{"--bogus", "--version"}); err == nil {
+		t.Error(`parseArgs("--bogus --version") succeeded, want a usage error`)
+	}
+}
+
+func TestParseArgsRefusesUnimplemented(t *testing.T) {
+	// Everything stage 1 owns must be reported as not implemented, never
+	// silently accepted (FR-30, NFR-4).
+	for _, argv := range [][]string{
+		{"file"},
+		{"-r", "dir"},
+		{"--list"},
+		{"--restore", "id"},
+		{"--"},
+		{"-f"},
+	} {
+		_, err := parseArgs(argv)
+		if err == nil {
+			t.Errorf("parseArgs(%v) succeeded, want an error", argv)
+			continue
+		}
+		if !errors.Is(err, errNotImplemented) {
+			t.Errorf("parseArgs(%v) = %v, want errNotImplemented", argv, err)
+		}
+	}
+}
+
+func TestParseArgsUsageErrors(t *testing.T) {
+	tests := []struct {
+		argv    []string
+		wantMsg string
+	}{
+		{[]string{"--bogus"}, "unrecognized option '--bogus'"},
+		{[]string{"-n"}, "invalid option -- 'n'"},
+		{[]string{"--force=yes"}, "option '--force' doesn't allow an argument"},
+		{[]string{"--recursive=no"}, "option '--recursive' doesn't allow an argument"},
+	}
+	for _, tc := range tests {
+		_, err := parseArgs(tc.argv)
+		if err == nil {
+			t.Fatalf("parseArgs(%v) = nil, want %q", tc.argv, tc.wantMsg)
+		}
+		if err.Error() != tc.wantMsg {
+			t.Errorf("parseArgs(%v) = %q, want %q", tc.argv, err.Error(), tc.wantMsg)
+		}
+		if _, ok := err.(*usageError); !ok {
+			t.Errorf("parseArgs(%v) = %v, want a *usageError", tc.argv, err)
+		}
+	}
+}

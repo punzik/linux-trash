@@ -1,0 +1,12 @@
+{
+  "case": "q-form-26",
+  "program": "rm",
+  "program_version": "rm (GNU coreutils) 9.11",
+  "env": "LC_ALL=C, stdin=/dev/null, cwd=scratch",
+  "args_b64": "LXYALS0AYSYnYgA=",
+  "operand_b64": "YSYnYg==",
+  "setup_b64": "cHl0aG9uMyAtYyAnaW1wb3J0IGJhc2U2NCxvcztvcy5jbG9zZShvcy5vcGVuKGJhc2U2NC5iNjRkZWNvZGUoIllTWW5ZZz09IikuZGVjb2RlKCJ1dGYtOCIsInN1cnJvZ2F0ZWVzY2FwZSIpLG9zLk9fQ1JFQVR8b3MuT19XUk9OTFkpKSc=",
+  "exit": 0,
+  "stdout_b64": "cmVtb3ZlZCAnYSYnXCcnYicK",
+  "stderr_b64": ""
+}

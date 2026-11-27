@@ -1,0 +1,12 @@
+{
+  "case": "unreadable-dir",
+  "program": "rm",
+  "program_version": "rm (GNU coreutils) 9.11",
+  "env": "LC_ALL=C, stdin=/dev/null, cwd=scratch",
+  "args_b64": "LXYALXIAdQA=",
+  "operand_b64": "",
+  "setup_b64": "bWtkaXIgLXAgdS9zdWI7IGNobW9kIDAwMCB1",
+  "exit": 1,
+  "stdout_b64": "",
+  "stderr_b64": "cm06IGNhbm5vdCByZW1vdmUgJ3UnOiBQZXJtaXNzaW9uIGRlbmllZAo="
+}

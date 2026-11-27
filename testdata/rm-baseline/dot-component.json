@@ -1,0 +1,12 @@
+{
+  "case": "dot-component",
+  "program": "rm",
+  "program_version": "rm (GNU coreutils) 9.11",
+  "env": "LC_ALL=C, stdin=/dev/null, cwd=scratch",
+  "args_b64": "ZGlyLy4A",
+  "operand_b64": "",
+  "setup_b64": "bWtkaXIgZGly",
+  "exit": 1,
+  "stdout_b64": "",
+  "stderr_b64": "cm06IGNhbm5vdCByZW1vdmUgJ2Rpci8uJzogSXMgYSBkaXJlY3RvcnkK"
+}

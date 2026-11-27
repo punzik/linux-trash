@@ -1,0 +1,12 @@
+{
+  "case": "dashdash-version",
+  "program": "rm",
+  "program_version": "rm (GNU coreutils) 9.11",
+  "env": "LC_ALL=C, stdin=/dev/null, cwd=scratch",
+  "args_b64": "LS0ALS12ZXJzaW9uAA==",
+  "operand_b64": "",
+  "setup_b64": "dG91Y2ggLS0gLS12ZXJzaW9u",
+  "exit": 0,
+  "stdout_b64": "",
+  "stderr_b64": ""
+}

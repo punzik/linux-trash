@@ -1,0 +1,12 @@
+{
+  "case": "missing",
+  "program": "rm",
+  "program_version": "rm (GNU coreutils) 9.11",
+  "env": "LC_ALL=C, stdin=/dev/null, cwd=scratch",
+  "args_b64": "bWlzc2luZwA=",
+  "operand_b64": "",
+  "setup_b64": "dHJ1ZQ==",
+  "exit": 1,
+  "stdout_b64": "",
+  "stderr_b64": "cm06IGNhbm5vdCByZW1vdmUgJ21pc3NpbmcnOiBObyBzdWNoIGZpbGUgb3IgZGlyZWN0b3J5Cg=="
+}

@@ -1,3 +1,5 @@
-work/
+# Stage-0 build output: the binary is built by "go build -o trash ./src".
 /trash
-*.test
+
+# Local clones of coreutils/gnulib used only for consulting the rm reference.
+/work/

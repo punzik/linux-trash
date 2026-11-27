@@ -1,0 +1,12 @@
+{
+  "case": "leading-hyphen-v",
+  "program": "rm",
+  "program_version": "rm (GNU coreutils) 9.11",
+  "env": "LC_ALL=C, stdin=/dev/null, cwd=scratch",
+  "args_b64": "LXYALS0ALi8tZm9vAA==",
+  "operand_b64": "",
+  "setup_b64": "dG91Y2ggLS0gLWZvbw==",
+  "exit": 0,
+  "stdout_b64": "cmVtb3ZlZCAnLi8tZm9vJwo=",
+  "stderr_b64": ""
+}
