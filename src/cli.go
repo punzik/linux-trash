@@ -275,8 +275,22 @@ func checkOptionConflicts(o *options) error {
 	return nil
 }
 
-// parseArgs implements the argument handling stage 0 needs, with GNU getopt
-// semantics that were verified against rm 9.11:
+// stage1Options lists the options whose behaviour this build acts on. Everything else
+// that parses is recorded and then reported as not implemented: the rule that decides
+// it is the same one the removal path follows (FR-30, NFR-4), because an option that is
+// accepted but ignored changes what the user believes the run did.
+var stage1Options = map[string]bool{
+	"-f":                       true,
+	"-r":                       true,
+	"-d":                       true,
+	"-v":                       true,
+	"--fail-fast":              true, // FR-36, the loop stops on the first error
+	"--one-file-system":        true, // FR-15
+	"--allow-mounted-subtrees": true, // FR-29
+}
+
+// parseArgs implements the rm-compatible grammar (FR-1, FR-2, FR-3): getopt semantics
+// that were verified against rm 9.11.
 //
 //   - --help and --version take effect where they appear, and getopt permutes
 //     operands to the end, so "trash -f --help" and "trash file --help" both
@@ -285,11 +299,13 @@ func checkOptionConflicts(o *options) error {
 //     after --help (corpus: bogus-then-version, help-then-bogus);
 //   - "--" ends option processing, so "-- --help" is a file name (corpus:
 //     dashdash-help);
-//   - an option that exists but is not implemented yet, and any operand, make
-//     the invocation not-implemented: a half-implemented removal path must never
-//     run, because its failure mode is data loss (FR-30, NFR-4).
+//   - an option that exists but is not implemented yet makes the whole invocation
+//     not-implemented rather than being ignored, for the reason given at
+//     stage1Options.
 //
-// Stage 1 completes this into the full parser (FR-1..FR-15).
+// Repetition follows FR-3: the last occurrence of an option decides. For the options
+// this build acts on that means the same value written twice, so no last-wins logic is
+// needed yet; -i and -f, where it matters, arrive with the prompts of 1c3.
 func parseArgs(argv []string) (*options, error) {
 	o := newOptions()
 	unimplemented := false
@@ -300,7 +316,6 @@ func parseArgs(argv []string) (*options, error) {
 		if arg == "--" {
 			// Option processing ends here: the rest are operands.
 			o.operands = append(o.operands, argv[i+1:]...)
-			unimplemented = true
 			break
 		}
 
@@ -325,7 +340,10 @@ func parseArgs(argv []string) (*options, error) {
 				return o, nil
 			}
 			o.mark(spec.id)
-			unimplemented = true
+			o.apply(spec.id)
+			if !stage1Options[spec.id] {
+				unimplemented = true
+			}
 
 		case len(arg) > 1 && arg[0] == '-':
 			for k := 1; k < len(arg); k++ {
@@ -334,14 +352,16 @@ func parseArgs(argv []string) (*options, error) {
 					return nil, newUsageError("invalid option -- '%c'", arg[k])
 				}
 				o.mark(spec.id)
-				unimplemented = true
+				o.apply(spec.id)
+				if !stage1Options[spec.id] {
+					unimplemented = true
+				}
 			}
 
 		default:
 			// An operand: getopt permutes operands to the end, so option
 			// scanning continues after it.
 			o.operands = append(o.operands, arg)
-			unimplemented = true
 		}
 	}
 
@@ -350,4 +370,28 @@ func parseArgs(argv []string) (*options, error) {
 	}
 	o.mode = modeRemove
 	return o, nil
+}
+
+// apply records the effect one occurrence of an option has on the parsed options. The
+// ids are the canonical ones, so -R and --recursive arrive here as -r.
+func (o *options) apply(id string) {
+	switch id {
+	case "-f":
+		// FR-8 and FR-3: -f means "there was nothing there is not an error" and
+		// "ask me nothing".
+		o.ignoreMissingFiles = true
+		o.interactive = interactiveNever
+	case "-r":
+		o.recursive = true
+	case "-d":
+		o.removeEmptyDirectories = true
+	case "-v":
+		o.verbose = true
+	case "--fail-fast":
+		o.failFast = true
+	case "--one-file-system":
+		o.oneFileSystem = true
+	case "--allow-mounted-subtrees":
+		o.allowMountedSubtrees = true
+	}
 }

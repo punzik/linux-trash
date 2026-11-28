@@ -452,3 +452,25 @@ func TestDirForInitHint(t *testing.T) {
 		}
 	}
 }
+
+// The path of the basket on the root filesystem is "/.trash", not "//.trash". The
+// string is what the user reads in the refusal of FR-28 and in the -v line, and a
+// leading "//" is implementation-defined in POSIX, so the doubled separator is not a
+// cosmetic difference. The test runs as an unprivileged user, for whom creating /.trash
+// is supposed to fail; the point is the path inside that failure.
+func TestBasketPathOfTheFilesystemRootHasNoDoubleSlash(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can create /.trash, and the refusal is the thing being read here")
+	}
+	_, err := openTrashDirs("/")
+	if err == nil {
+		t.Skip("the basket of / already exists and is usable by this user")
+	}
+	text := err.Error()
+	if strings.Contains(text, "//") {
+		t.Errorf("error = %q, want no doubled separator in the path", text)
+	}
+	if !strings.Contains(text, quoteName("/.trash")) {
+		t.Errorf("error = %q, want it to name %s", text, quoteName("/.trash"))
+	}
+}

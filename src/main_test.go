@@ -44,34 +44,53 @@ func TestVersionAndHelp(t *testing.T) {
 	})
 }
 
-// TestNothingCanBeMovedYet pins the safety property that holds until substage 1c:
-// no operation
-// mode is registered, so no operand can reach a half-implemented removal path
-// (FR-30, NFR-4). Stage 1 removes the empty-map assertion as it registers
-// modeRemove.
-func TestStage0CannotMoveAnything(t *testing.T) {
-	if len(modes) != 0 {
-		t.Errorf("modes map must be empty until substage 1c, got %v", modes)
+// TestUnregisteredModesRefuse pins the half of the safety property that is left after
+// the removal path landed: the mode this build implements is registered, and every mode
+// that is not implemented yet is still reported as not implemented instead of doing
+// something partial with the basket (FR-1, FR-30, NFR-4). Those modes arrive in stage 3.
+func TestUnregisteredModesRefuse(t *testing.T) {
+	if _, ok := modes[modeRemove]; !ok {
+		t.Fatal("modeRemove is not registered; substage 1c2 owns it")
 	}
 	for _, argv := range [][]string{
-		{"file"},
-		{"-f"},
-		{"-r", "dir"},
 		{"--list"},
 		{"--restore", "id"},
+		{"--purge"},
+		{"--fsck"},
 		{"--init", "/tmp"},
-		{"--"},
 	} {
 		code, out, errOut := runOnce(t, argv...)
 		if code != exitFailure {
 			t.Errorf("run(%v) exit = %d, want %d", argv, code, exitFailure)
 		}
 		if out != "" {
-			t.Errorf("run(%v) stdout = %q, want empty: nothing may be reported as done", argv, out)
+			t.Errorf("run(%v) stdout = %q, want empty: an unimplemented mode may report nothing as done", argv, out)
 		}
 		if !strings.Contains(errOut, "not implemented at this build stage") {
 			t.Errorf("run(%v) stderr = %q, want the not-implemented notice", argv, errOut)
 		}
+	}
+}
+
+// TestNoOperandsCoversBothExitCodes is the FR-7/AC-5 pair: without -f the invocation is
+// an error with the try-help line, with -f it succeeds in silence.
+func TestNoOperandsCoversBothExitCodes(t *testing.T) {
+	code, out, errOut := runOnce(t, "--")
+	if code != exitFailure {
+		t.Errorf("exit = %d, want %d", code, exitFailure)
+	}
+	if errOut != "trash: missing operand\n"+tryHelp+"\n" {
+		t.Errorf("stderr = %q, want the missing-operand pair", errOut)
+	}
+	if out != "" {
+		t.Errorf("stdout = %q, want empty", out)
+	}
+	code, out, errOut = runOnce(t, "-f")
+	if code != exitOK {
+		t.Errorf("trash -f exit = %d, want %d", code, exitOK)
+	}
+	if out != "" || errOut != "" {
+		t.Errorf("trash -f output = %q/%q, want none", out, errOut)
 	}
 }
 

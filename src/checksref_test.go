@@ -48,7 +48,7 @@ func TestCheckOperandRefusalLeavesNoDescriptor(t *testing.T) {
 		{"FR-22", "/proc/self", "pseudo filesystem 'proc' is not supported"},
 		{"FR-23", "/", "filesystem root"},
 		{"FR-24", victim, "already in a trash directory"},
-		{"ENOENT", filepath.Join(root, "absent"), "no such file or directory"},
+		{"ENOENT", filepath.Join(root, "absent"), "No such file or directory"},
 	}
 	for _, c := range cases {
 		ref, err := checkOperand(c.arg, newView(t), false, false)
@@ -142,7 +142,7 @@ func TestCheckOperandEmptyOperandIsNotTheWorkingDirectory(t *testing.T) {
 		if !errors.Is(err, syscall.ENOENT) {
 			t.Errorf("%s: error = %v, want ENOENT", cwd, err)
 		}
-		if got, want := err.Error(), "cannot move '': no such file or directory"; got != want {
+		if got, want := err.Error(), "cannot move '': No such file or directory"; got != want {
 			t.Errorf("%s: error = %s, want %s", cwd, got, want)
 		}
 	}

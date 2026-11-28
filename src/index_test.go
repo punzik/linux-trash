@@ -464,3 +464,29 @@ func TestIndexRecordFieldNames(t *testing.T) {
 		}
 	}
 }
+
+// A journal that refuses the write answers with the one sentence §8 defines for it,
+// because that sentence is how the user learns the move was refused (or left staged)
+// for a reason inside the trash directory and not in the arguments.
+func TestJournalWriteFailureUsesTheSectionEightSentence(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, indexName)
+	if err := os.WriteFile(path, []byte{}, indexFileMode); err != nil {
+		t.Fatal(err)
+	}
+	// Opened for reading: the write below fails the way a full device fails, with an
+	// errno the caller cannot ignore.
+	fd, err := syscall.Open(path, syscall.O_RDONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeFD(fd)
+	j := &indexJournal{fd: fd, now: time.Now}
+	err = j.append(indexRecord{ID: "x", State: stateStaged})
+	if err == nil {
+		t.Fatal("append succeeded on a journal opened for reading")
+	}
+	if !strings.HasPrefix(err.Error(), "cannot write trash index: ") {
+		t.Errorf("error = %q, want the §8 sentence", err.Error())
+	}
+}

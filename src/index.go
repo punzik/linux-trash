@@ -219,11 +219,14 @@ func (j *indexJournal) append(rec indexRecord) error {
 		return fmt.Errorf("cannot encode the journal record for %s: %w", quoteName(string(rec.ID)), err)
 	}
 	line = append(line, '\n')
+	// Both halves of a record's writing answer with the one sentence §8 defines for a
+	// journal that will not take it, because that is the error the user has to be able
+	// to recognise: the move was refused or left staged for --fsck because of it.
 	if _, err := writeFD(j.fd, line); err != nil {
-		return fmt.Errorf("cannot append to %s: %w", quoteName(indexName), err)
+		return fmt.Errorf("cannot write trash index: %w", err)
 	}
 	if err := fsyncFD(j.fd); err != nil {
-		return fmt.Errorf("cannot flush %s: %w", quoteName(indexName), err)
+		return fmt.Errorf("cannot write trash index: %w", err)
 	}
 	return nil
 }

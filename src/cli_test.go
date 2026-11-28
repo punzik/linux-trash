@@ -167,9 +167,18 @@ func TestParseArgsInformationalOptionsStopParsing(t *testing.T) {
 	if o, err := parseArgs([]string{"--version", "--", "file"}); err != nil || o.special != specialVersion {
 		t.Errorf(`parseArgs("--version -- file") = %v, %v; want version, no error`, o, err)
 	}
-	// After "--" an option-looking word is an operand (corpus: dashdash-version).
-	if _, err := parseArgs([]string{"--", "--version", "file"}); !errors.Is(err, errNotImplemented) {
-		t.Errorf(`parseArgs("-- --version file") = %v, want errNotImplemented`, err)
+	// After "--" an option-looking word is an operand (corpus: dashdash-version). It
+	// is a real operand now that the removal path exists, so what is asserted is that
+	// the two names were taken as written and no version was printed.
+	parsed, err := parseArgs([]string{"--", "--version", "file"})
+	if err != nil {
+		t.Fatalf(`parseArgs("-- --version file") = %v, want no error`, err)
+	}
+	if parsed.special != specialNone {
+		t.Errorf(`parseArgs("-- --version file") set special=%v, want none`, parsed.special)
+	}
+	if len(parsed.operands) != 2 || parsed.operands[0] != "--version" || parsed.operands[1] != "file" {
+		t.Errorf(`parseArgs("-- --version file") operands = %v, want [--version file]`, parsed.operands)
 	}
 	if o, err := parseArgs([]string{"--version", "--bogus"}); err != nil || o.special != specialVersion {
 		t.Errorf(`parseArgs("--version --bogus") = %v, %v; want version, no error`, o, err)
@@ -183,15 +192,25 @@ func TestParseArgsInformationalOptionsStopParsing(t *testing.T) {
 }
 
 func TestParseArgsRefusesUnimplemented(t *testing.T) {
-	// Everything stage 1 owns must be reported as not implemented, never
-	// silently accepted (FR-30, NFR-4).
+	// An option this build does not act on is refused rather than accepted and
+	// ignored: silently ignoring -i would make the run look like the one the user
+	// asked for (FR-30, NFR-4). The removal flags the engine implements (-f, -r, -R,
+	// -d, -v) are covered by TestParseArgsSetsRemovalFlags.
 	for _, argv := range [][]string{
-		{"file"},
-		{"-r", "dir"},
+		{"-i"},
+		{"-I"},
+		{"--interactive"},
+		{"--interactive=always", "file"},
+		{"--preserve-root", "-r", "/"},
+		{"--no-preserve-root", "-r", "/"},
+		{"--dry-run", "file"},
+		{"---presume-input-tty", "file"},
 		{"--list"},
 		{"--restore", "id"},
-		{"--"},
-		{"-f"},
+		{"--purge"},
+		{"--fsck"},
+		{"--init", "/tmp"},
+		{"--all", "--list"},
 	} {
 		_, err := parseArgs(argv)
 		if err == nil {
@@ -201,6 +220,54 @@ func TestParseArgsRefusesUnimplemented(t *testing.T) {
 		if !errors.Is(err, errNotImplemented) {
 			t.Errorf("parseArgs(%v) = %v, want errNotImplemented", argv, err)
 		}
+	}
+}
+
+func TestParseArgsSetsRemovalFlags(t *testing.T) {
+	// The flags of substage 1c2 set the fields the engine reads, including the long
+	// spellings and the grouped short form (FR-3).
+	o, err := parseArgs([]string{"-fv", "--recursive", "--dir", "file"})
+	if err != nil {
+		t.Fatalf("parseArgs = %v, want no error", err)
+	}
+	if !o.verbose || !o.recursive || !o.removeEmptyDirectories {
+		t.Errorf("flags = verbose %v recursive %v dir %v, want all set",
+			o.verbose, o.recursive, o.removeEmptyDirectories)
+	}
+	if len(o.operands) != 1 || o.operands[0] != "file" {
+		t.Errorf("operands = %v, want [file]", o.operands)
+	}
+
+	o, err = parseArgs([]string{"-f"})
+	if err != nil {
+		t.Fatalf("parseArgs(-f) = %v, want no error", err)
+	}
+	if !o.ignoreMissingFiles || o.interactive != interactiveNever {
+		t.Errorf("-f gave ignore_missing_files=%v interactive=%v, want true and never (FR-8, FR-13)",
+			o.ignoreMissingFiles, o.interactive)
+	}
+	if len(o.operands) != 0 {
+		t.Errorf("-f operands = %v, want none", o.operands)
+	}
+
+	// -R is the same option as -r and reports itself as -r (FR-3, and the FR-2b
+	// message prints "-r").
+	o, err = parseArgs([]string{"-R", "d"})
+	if err != nil || !o.recursive || !o.value("-r") {
+		t.Errorf(`parseArgs("-R d") = %v, %v; want recursive set and marked as -r`, o, err)
+	}
+
+	// -- ends option processing, and the FR-29/FR-15 flags reach the engine.
+	o, err = parseArgs([]string{"--allow-mounted-subtrees", "--one-file-system", "--", "-weird"})
+	if err != nil {
+		t.Fatalf("parseArgs = %v, want no error", err)
+	}
+	if !o.allowMountedSubtrees || !o.oneFileSystem {
+		t.Errorf("policy flags = %v/%v, want both set (FR-15, FR-29)",
+			o.allowMountedSubtrees, o.oneFileSystem)
+	}
+	if len(o.operands) != 1 || o.operands[0] != "-weird" {
+		t.Errorf("operands = %v, want [-weird]", o.operands)
 	}
 }
 

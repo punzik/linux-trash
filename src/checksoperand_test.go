@@ -76,7 +76,7 @@ func TestCheckOperandNamesTheOperandAsGiven(t *testing.T) {
 	dir := t.TempDir()
 	arg := filepath.Join(dir, "two words") + "/"
 	_, err := checkOperand(arg, newView(t), false, false)
-	want := "cannot move " + quoteName(arg) + ": no such file or directory"
+	want := "cannot move " + quoteName(arg) + ": No such file or directory"
 	if err == nil || err.Error() != want {
 		t.Fatalf("error = %v, want %s", err, want)
 	}

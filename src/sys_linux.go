@@ -174,11 +174,16 @@ func statfsNameLen(path string) (uint64, error) {
 	return uint64(s.Namelen), nil
 }
 
-// writableEaccess reports whether the effective user may write the path, with
-// the faccessat(AT_EACCESS) semantics rm uses to decide whether to ask about a
-// write-protected object (FR-12, FR-13).
-func writableEaccess(path string) error {
-	return syscall.Faccessat(atFDCWD, path, wOk, atEaccess)
+// faccessWritable is faccessat(2) with W_OK and AT_EACCESS, asked of a directory
+// descriptor and a name. This is the check that decides whether an object is
+// write-protected (FR-13), and it is asked of the same descriptor the checks used: the
+// object that was checked is the object whose permissions are judged (NFR-3).
+//
+// A symbolic link is passed through: rm's write-protected question is never asked for
+// a link (FR-13), and the caller decides that from the lstat it already has, so this
+// function does not set AT_SYMLINK_NOFOLLOW and matches what rm asks of the name.
+func faccessWritable(dirFD int, name string) error {
+	return syscall.Faccessat(dirFD, name, wOk, atEaccess)
 }
 
 // wOk is W_OK; the syscall package does not export the access mode constants.

@@ -92,7 +92,7 @@ func TestCheckOperandMissingOperand(t *testing.T) {
 	if !oe.hiddenByForce() {
 		t.Error("ENOENT must be hidden by -f (FR-8)")
 	}
-	want := "cannot move " + quoteName(filepath.Join(dir, "absent")) + ": no such file or directory"
+	want := "cannot move " + quoteName(filepath.Join(dir, "absent")) + ": No such file or directory"
 	if err.Error() != want {
 		t.Errorf("error = %s, want %s", err, want)
 	}

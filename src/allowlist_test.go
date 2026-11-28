@@ -205,7 +205,11 @@ func TestOpenFlagsKeysSeparateCalls(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, "index.go"), []byte(body), 0o600); err != nil {
+	// The fixture is a file of its own. Overwriting a program file with it used to
+	// work, and stopped working the moment another file began to depend on the
+	// declarations of the file being replaced: the type check then failed for reasons
+	// that have nothing to do with what is being measured.
+	if err := os.WriteFile(filepath.Join(dir, "fixture.go"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	// The two calls must produce two different keys. Excusing one of them has to leave
@@ -283,7 +287,11 @@ func TestOpenFlagsKeyIgnoresReadOnlyOpens(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, "index.go"), []byte(body), 0o600); err != nil {
+	// The fixture is a file of its own. Overwriting a program file with it used to
+	// work, and stopped working the moment another file began to depend on the
+	// declarations of the file being replaced: the type check then failed for reasons
+	// that have nothing to do with what is being measured.
+	if err := os.WriteFile(filepath.Join(dir, "fixture.go"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	keys := openFlagKeysOf(syscallDisciplineViolations(t, dir))

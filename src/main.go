@@ -9,8 +9,11 @@
 package main
 
 import (
+	"fmt"
 	"io"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 )
 
@@ -35,13 +38,112 @@ type modeFunc func(o *options, stdin io.Reader, stdout, stderr io.Writer) int
 
 // modes maps an operation mode to its implementation. Modes are registered as
 // their stages land; an unregistered mode is reported as not implemented
-// (FR-1, FR-2).
-var modes = map[mode]modeFunc{}
+// (FR-1, FR-2). The basket modes (--list, --restore, --purge, --fsck, --init) are
+// stage 3 and stay unregistered until then.
+var modes = map[mode]modeFunc{
+	modeRemove: removeMode,
+}
+
+// removeMode is the operand loop of the rm-compatible mode (FR-1, FR-36, FR-37).
+func removeMode(o *options, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(o.operands) == 0 {
+		// FR-7 with the corpus-verified exception: -f with no operands is not an
+		// error (AC-5).
+		if o.ignoreMissingFiles {
+			return exitOK
+		}
+		diagf(stderr, "missing operand")
+		fmt.Fprintln(stderr, tryHelp)
+		return exitFailure
+	}
+
+	s := newRunState(o, stdout, stderr)
+	defer s.close()
+	stop := installStopSignal()
+	defer stop.release()
+	s.stopped = stop.stopped
+
+	return s.runOperands(o.operands)
+}
+
+// runOperands processes every operand and returns the exit code. An error on one
+// operand does not cancel the others (FR-36); --fail-fast stops at the first one. The
+// exit code is 1 if anything failed and 0 otherwise, and a signal stops the loop with
+// 130 (FR-37) between operands rather than in the middle of the rename, which the
+// kernel makes atomic (FR-30).
+//
+// The loop is separate from removeMode so that the stop condition can be set by a test
+// without sending a signal to the whole test binary; the signal path itself is covered
+// by TestStopSignalFollowsARealSignal.
+func (s *runState) runOperands(args []string) int {
+	failed := false
+	for _, arg := range args {
+		if s.stopped != nil && s.stopped() {
+			return exitSignal
+		}
+		_, err := s.moveOperand(arg)
+		if err == nil {
+			continue
+		}
+		if hidden, ok := hiddenByForce(err, s.o); ok && hidden {
+			continue // FR-8: -f makes "there was nothing there" a non-event
+		}
+		diagf(s.stderr, "%v", err)
+		failed = true
+		if s.o.failFast {
+			break // FR-36
+		}
+	}
+	if s.stopped != nil && s.stopped() {
+		return exitSignal
+	}
+	if failed {
+		return exitFailure
+	}
+	return exitOK
+}
 
 func main() {
-	// Signal handling (SIGINT/SIGTERM -> exit 130, FR-37) is wired in stage 1,
-	// together with the removal engine it applies to.
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+}
+
+// stopSignal is the FR-37 wait: SIGINT and SIGTERM stop the operand loop between two
+// operands, and the run ends with 130 like a shell-killed job, without pretending that
+// anything was interrupted mid-rename (FR-30 makes that impossible).
+//
+// The signals are caught rather than allowed to kill the process so that the exit code
+// is the promised one. signal.Notify does not disturb the rename in progress, and
+// release puts the terminal back for the caller, which matters most in tests: a handler
+// left installed would swallow Ctrl-C for the rest of the test binary's life.
+type stopSignal struct {
+	ch   chan os.Signal
+	seen bool
+}
+
+// installStopSignal takes the handler for the duration of one run.
+func installStopSignal() *stopSignal {
+	st := &stopSignal{ch: make(chan os.Signal, 1)}
+	signal.Notify(st.ch, syscall.SIGINT, syscall.SIGTERM)
+	return st
+}
+
+// stopped reports whether a signal has arrived. It is sticky: a signal that arrives
+// while an operand is being moved must stop the run even if it is delivered after that
+// operand finished.
+func (st *stopSignal) stopped() bool {
+	if st.seen {
+		return true
+	}
+	select {
+	case <-st.ch:
+		st.seen = true
+	default:
+	}
+	return st.seen
+}
+
+func (st *stopSignal) release() {
+	signal.Stop(st.ch)
 }
 
 // run is the testable body of main.

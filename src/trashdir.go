@@ -155,7 +155,11 @@ func openTrashDirs(fsRoot string) (*trashDirs, error) {
 	if err != nil {
 		return nil, err
 	}
-	d.trashPath = cleanMountPath(fsRoot + "/" + name)
+	// joinOperandPath, not a bare concatenation: for the root of the filesystem the
+	// concatenation gives "//.trash", and that string ends up in the user's messages
+	// (FR-28, §8 promise "/.trash") and in the -v line. Leading "//" is
+	// implementation-defined in POSIX, so it is not even the same path by the standard.
+	d.trashPath = cleanMountPath(joinOperandPath(fsRoot, name))
 	trashFD, err := ensureTrashDir(d.rootFD, name, d.trashPath, owner)
 	if err != nil {
 		return nil, err
@@ -163,7 +167,7 @@ func openTrashDirs(fsRoot string) (*trashDirs, error) {
 	d.trashFD = trashFD
 
 	uidName := strconv.Itoa(uid)
-	d.uidPath = d.trashPath + "/" + uidName
+	d.uidPath = joinOperandPath(d.trashPath, uidName)
 	uidFD, err := ensurePerUserDir(d.trashFD, uidName, d.uidPath, owner)
 	if err != nil {
 		return nil, err

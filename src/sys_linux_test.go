@@ -283,47 +283,63 @@ func TestStatfsHelpers(t *testing.T) {
 	}
 }
 
-func TestWritableEaccessMatchesRmRule(t *testing.T) {
+func TestFaccessWritableMatchesRmRule(t *testing.T) {
 	// FR-13 asks only when the object is write-protected for the effective user,
-	// which for an ordinary user is what W_OK says.
+	// which for an ordinary user is what W_OK says. The check is asked of a directory
+	// descriptor, so the object it judges is the object the checks lstat'ed.
 	dir := t.TempDir()
-	rw := filepath.Join(dir, "rw")
-	ro := filepath.Join(dir, "ro")
+	dirFD, err := syscall.Open(dir, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatalf("open %s: %v", dir, err)
+	}
+	defer syscall.Close(dirFD)
+
 	for _, tc := range []struct {
-		path string
+		name string
 		mode os.FileMode
 		want error
 	}{
-		{rw, 0o644, nil},
-		{ro, 0o444, syscall.EACCES},
+		{"rw", 0o644, nil},
+		{"ro", 0o444, syscall.EACCES},
 	} {
-		if err := os.WriteFile(tc.path, []byte("x"), tc.mode); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, tc.name), []byte("x"), tc.mode); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Chmod(tc.path, tc.mode); err != nil {
+		if err := os.Chmod(filepath.Join(dir, tc.name), tc.mode); err != nil {
 			t.Fatal(err)
 		}
-		err := writableEaccess(tc.path)
+		err := faccessWritable(dirFD, tc.name)
 		if tc.want == nil && err != nil {
-			t.Errorf("writableEaccess(%#o file) = %v, want writable", tc.mode, err)
+			t.Errorf("faccessWritable(%#o file) = %v, want writable", tc.mode, err)
 		}
 		if tc.want != nil && err != tc.want {
-			t.Errorf("writableEaccess(%#o file) = %v, want %v", tc.mode, err, tc.want)
+			t.Errorf("faccessWritable(%#o file) = %v, want %v", tc.mode, err, tc.want)
 		}
 	}
 	if os.Geteuid() == 0 {
 		t.Log("running as root: W_OK succeeds on 0444 too, which is why rm skips the prompt for root (FR-13)")
 	}
-	// A symlink is judged by the target, because faccessat follows it. That is why
-	// FR-13 and remove.c:212-218 never ask whether a symlink is write-protected:
-	// the engine must not call this helper for a symlink at all.
+	// A symlink is judged by its target, because faccessat follows it and the
+	// target here is write-protected. That is exactly why FR-13 and remove.c:212-218
+	// never ask about a symlink: the engine must skip this check for links, which
+	// needsPrompt does. A dangling link answers ENOENT for the same reason, so the
+	// rule cannot be "an error here means write-protected" without the lstat.
 	link := filepath.Join(dir, "link")
-	if err := os.Symlink(ro, link); err != nil {
+	if err := os.Symlink("ro", link); err != nil {
 		t.Fatal(err)
 	}
-	if err := writableEaccess(link); err != syscall.EACCES {
-		t.Errorf("writableEaccess(symlink to a read-only file) = %v, want EACCES, which is "+
+	if err := faccessWritable(dirFD, "link"); err != syscall.EACCES {
+		t.Errorf("faccessWritable(symlink to a read-only file) = %v, want EACCES, which is "+
 			"exactly why the engine must skip this check for symlinks (FR-13)", err)
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("nowhere", link); err != nil {
+		t.Fatal(err)
+	}
+	if err := faccessWritable(dirFD, "link"); err != syscall.ENOENT {
+		t.Errorf("faccessWritable(dangling symlink) = %v, want ENOENT", err)
 	}
 }
 

@@ -4,6 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"syscall"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Exit codes (FR-7, FR-37).
@@ -43,4 +46,40 @@ func reportError(err error, stderr io.Writer) int {
 		fmt.Fprintln(stderr, tryHelp)
 	}
 	return exitFailure
+}
+
+// errnoReason renders an errno the way the C library does, which is the text the oracle
+// prints and the text FR-9 quotes ("Is a directory", "Directory not empty").
+//
+// Go's errno strings are the C library's strings lower-cased; the corpus pins the
+// capitalised form in every case where an errno reaches the user:
+//
+//	rm: cannot remove 'd': Is a directory
+//	rm: cannot remove 'missing': No such file or directory
+//	rm: cannot remove 'nn': Directory not empty
+//
+// so a message whose reason comes from the kernel is capitalised here rather than
+// printed as syscall.Errno.Error() spells it. AC-3 compares stderr with the oracle
+// byte for byte everywhere §11 does not declare a difference, and capitalisation is not
+// one of them.
+//
+// Only the *reason part* of a message is capitalised. The texts that FR-12 and FR-28
+// state verbatim keep the case the spec gives them, so this function is not applied to
+// them.
+func errnoReason(errno syscall.Errno) string {
+	if errno == 0 {
+		return ""
+	}
+	text := errno.Error()
+	if text == "" {
+		return text
+	}
+	r, size := utf8.DecodeRuneInString(text)
+	if r == utf8.RuneError && size <= 1 {
+		// Not a valid UTF-8 start. errno.Error() is ASCII for every errno the
+		// syscall package knows, so this cannot be reached by a real errno; upper
+		// casing a byte would be a guess, and the text is left as it is.
+		return text
+	}
+	return string(unicode.ToUpper(r)) + text[size:]
 }
