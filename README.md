@@ -49,6 +49,26 @@ TRASH_BASELINE_VERIFY=1 go test ./src/ -run BaselineReproducible
 The second command re-executes `rm` for every recorded case, so a reviewer can
 confirm the corpus was generated rather than hand edited.
 
+## Environment
+
+Three variables exist, all of them off by default: an unset variable changes
+nothing at all, and a malformed value is an error rather than a silent fallback.
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `TRASH_MOUNTINFO` | read the mount table from this file instead of `/proc/self/mountinfo` (FR-20, FR-29) | unset |
+| `TRASH_DIRNAME` | the per-filesystem trash directory name (FR-25) | unset, i.e. `.trash` |
+| `TRASH_FORCE_UID` | use `<root>/.trash/<uid>` of this uid (FR-25) | unset, i.e. `getuid()` |
+
+`TRASH_FORCE_UID` selects the *name of the subdirectory only*. The directory is
+created by and owned by the real uid, and the ownership checks of FR-26 compare
+against the real uid, so for an unprivileged run this cannot reach another user's
+basket: their directory is owned by them, the check refuses it, and the kernel would
+refuse the `openat` of a `0700` directory anyway. It exists so that tests can
+exercise the per-user layout without changing the process identity. Running the
+program as root with a forced uid defeats the check — as root does generally — so
+the variable is a test hook, not a feature.
+
 ## Layout
 
 ```

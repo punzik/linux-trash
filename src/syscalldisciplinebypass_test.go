@@ -274,9 +274,11 @@ func TestSyscallDisciplineGuardFailsOnBypasses(t *testing.T) {
 			// rename with no flags at all (R4-3).
 			name: "syscall entry point reached by reflect inside the primitive file",
 			patch: func(s string) string {
-				s = strings.Replace(s,
-					"import (\n\t\"syscall\"",
-					"import (\n\t\"reflect\"\n\t\"syscall\"", 1)
+				// Anchored on the import keyword rather than on the first import:
+				// this file has acquired other imports since the case was written, and
+				// a patch that silently stops applying turns a real bypass into a
+				// "does not type-check" message that looks like a fixture problem.
+				s = strings.Replace(s, "import (\n", "import (\n\t\"reflect\"\n", 1)
 				return strings.Replace(s,
 					"\tif !archSupportsSyscalls {",
 					"\t_ = reflect.ValueOf(syscall.Syscall6)\n\tif !archSupportsSyscalls {", 1)

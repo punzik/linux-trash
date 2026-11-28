@@ -184,7 +184,14 @@ var openFlagsTableNames = map[string]bool{
 // to be fixed in the source and is never something an allow-list should paper over.
 // The list is empty until stage 1b adds the index writer, and the test next to the
 // deletion list asserts that.
-var openFlagsAllowed = map[string]bool{}
+var openFlagsAllowed = map[string]bool{
+	// The metadata journal of FR-40/FR-42 is append-only: O_APPEND can only extend
+	// the file, O_CREAT creates it on the first run, and O_NOFOLLOW keeps a replaced
+	// component from pointing the writer somewhere else. There is no O_TRUNC and no
+	// O_EXCL, so the journal can never lose the records it already holds. The key is
+	// the one the rule printed, not one assembled by hand.
+	"sys_linux.go:O_APPEND|O_CREAT|O_WRONLY#1": true,
+}
 
 // openFlagCount counts destructive opens per file while one package is checked, so
 // each one gets its own key. It is passed through the walk rather than stored at

@@ -360,12 +360,32 @@ func TestNoDeletionCallsOutsideAllowedFiles(t *testing.T) {
 	if len(deletionAllowed) != 0 {
 		t.Errorf("the allow-list must be empty until stage 3 adds --purge/--fsck, got %v", deletionAllowed)
 	}
-	// The same claim for the other allow-list: it exists so that stage 1b can open the
-	// index for appending, and until then nothing may be excused (AC-24).
-	if len(openFlagsAllowed) != 0 {
-		t.Errorf("the open-flags allow-list must be empty until stage 1b writes the index, got %v",
-			openFlagsAllowed)
+	// The other allow-list opened at stage 1b with exactly one entry: the append-only
+	// journal. What it may contain is written here as a literal rather than as "not
+	// empty", so a second destructive open has to change this line too — a reviewed
+	// diff, not only a new map entry (AC-24).
+	if len(openFlagsAllowed) != len(journalOpenKeys) {
+		t.Errorf("the open-flags allow-list = %v, want the %d entry/entries of the journal",
+			openFlagsAllowed, len(journalOpenKeys))
 	}
+	for key := range openFlagsAllowed {
+		if !journalOpenKeys[key] {
+			t.Errorf("%q is excused by the open-flags allow-list but is not the journal open; "+
+				"a new destructive open needs its own reviewed entry here and in docs/allowlist.md", key)
+		}
+	}
+	for key := range journalOpenKeys {
+		if !openFlagsAllowed[key] {
+			t.Errorf("the journal open %q is no longer allow-listed; the index cannot be written", key)
+		}
+	}
+}
+
+// journalOpenKeys is the whole set of opens stage 1b is allowed to perform with
+// destructive flags: the journal of FR-40, appended and never truncated. See the
+// comment on openFlagsAllowed for why each bit is there.
+var journalOpenKeys = map[string]bool{
+	"sys_linux.go:O_APPEND|O_CREAT|O_WRONLY#1": true,
 }
 
 // TestScanDetectsDeletions proves the guard is not vacuous: every kind of

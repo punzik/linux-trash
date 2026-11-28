@@ -1,15 +1,46 @@
 package main
 
-// trashDirName is the per-filesystem trash directory name (FR-25).
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"syscall"
+)
+
+// The per-filesystem trash directory: discovery, creation and the safety checks
+// (FR-25..FR-28). Everything below the `.trash` component is done through
+// directory file descriptors (FR-27): no chdir, no path that a symbolic link
+// inside the basket could redirect, and no name resolved twice — the mode and
+// ownership checks and the operation that follows them refer to the same object.
 //
-// TODO(stage 1): §6 promises the TRASH_DIRNAME override; read the environment
-// once in main and pass the value down instead of using this constant.
+// The directory names and modes come from FR-25 and are applied explicitly with
+// mkdirat + fchmod: the umask of the calling process must not be able to weaken a
+// basket that another user relies on.
+//
+// vfat/exfat caveat, deliberate rather than missed: on those filesystems the mode
+// bits come from the mount options, so the sticky bit cannot be set and the mode
+// checks of FR-26 can disagree with what the filesystem is able to store. A basket
+// on such a file system is reported through stickyUnsupported, which the move engine
+// prints once as the §8 warning; the checks still run, because refusing to lie about
+// an unsafe basket outranks supporting one more filesystem (FR-25, NFR-4).
+//
+// The asymmetry between the two directories is FR-25 versus FR-26, not an oversight:
+// a `.trash` we own that is narrower than 1777 is widened, because FR-25 states the
+// mode the shared directory must have and it is shared with users who cannot chmod
+// it themselves; a `<uid>` directory at the wrong mode is refused, because FR-26
+// lists exactly that check and it belongs to the owner alone to fix.
+
+// trashDirName is the per-filesystem trash directory name (FR-25), overridable
+// through TRASH_DIRNAME (§6). The override exists for tests of the discovery
+// logic on a filesystem that already has a real `.trash`; the default — and
+// therefore normal behaviour — is the constant.
 const trashDirName = ".trash"
 
 // indexName is the per-user metadata journal inside <trash>/<uid>/ (FR-40).
 const indexName = "index.jsonl"
 
-// Directory modes (FR-25). They are applied explicitly with mkdir+chmod so the
+// Directory modes (FR-25). They are applied explicitly with mkdirat+fchmod so the
 // process umask cannot weaken them.
 const (
 	trashRootMode = 0o1777 // <fs-root>/.trash: shared, sticky
@@ -17,6 +48,306 @@ const (
 	indexFileMode = 0o0600 // <fs-root>/.trash/<uid>/index.jsonl
 )
 
-// TODO(stage 1, FR-20..FR-28): discovery of <fs-root>, creation of the trash
-// directory and the per-user subdirectory, the ownership/mode checks of FR-26
-// and the dirfd-relative helpers of FR-27.
+// trashDirNameFromEnv resolves the §6 override. An empty or unset value means the
+// constant: "off by default" is what a test asserts, so a stray environment must not
+// silently move the basket somewhere else.
+//
+// The value is a *directory component* and is checked as one before it ever reaches
+// mkdirat or fchmod. Unchecked, TRASH_DIRNAME="." made the file system root 1777,
+// ".." did the same to the root's parent, and an absolute value applied both to the
+// directory it named while no basket was created under the root at all. README §6
+// promises a malformed value to be an error rather than a fallback, and NFR-3 says
+// the same about any path handed to the program (M-2).
+func trashDirNameFromEnv() (string, error) {
+	name := os.Getenv(trashDirNameVar)
+	if name == "" {
+		return trashDirName, nil
+	}
+	if name == "." || name == ".." || strings.ContainsRune(name, '/') {
+		return "", fmt.Errorf("%s=%q is not a directory name", trashDirNameVar, name)
+	}
+	return name, nil
+}
+
+// trashDirNameVar and trashUIDVar are the §6 test hooks. They are constants here
+// and read only through the two functions below, so "the program behaves as if
+// neither variable existed" is a property a test can assert.
+const (
+	trashDirNameVar = "TRASH_DIRNAME"
+	trashUIDVar     = "TRASH_FORCE_UID"
+)
+
+// trashUID returns the uid whose *name* the per-user subdirectory gets. It is a test
+// hook (§6) and nothing more: FR-26 always compares ownership against the real uid,
+// so forcing a uid cannot open somebody else's basket — it makes the program create
+// and use a directory named after another uid, owned by us. A value that is not a
+// non-negative integer is an error rather than a silent fallback: a test that set the
+// variable and got some other directory would be testing nothing.
+//
+// The first version passed the forced uid to the ownership checks, which made the
+// hook refuse the very directory it had just created (m-1).
+func trashUID() (int, error) {
+	raw := os.Getenv(trashUIDVar)
+	if raw == "" {
+		return os.Getuid(), nil
+	}
+	uid, err := strconv.Atoi(raw)
+	if err != nil || uid < 0 {
+		return 0, fmt.Errorf("%s=%q is not a uid", trashUIDVar, raw)
+	}
+	return uid, nil
+}
+
+// trashDirs is the engine's open handle to one filesystem's basket. The
+// descriptors are the API: a path would have to be checked and re-checked, and
+// between those two checks a replaced component is a different directory (NFR-3).
+type trashDirs struct {
+	// fsRoot is the filesystem root the basket belongs to (FR-20).
+	fsRoot string
+	// trashPath and uidPath exist for the diagnostics: FR-26, FR-28 and the -v
+	// output all name directories by path, while every operation uses a descriptor.
+	trashPath string
+	uidPath   string
+	uid       int
+	// owner is the real uid of the process and the only uid FR-26 compares against.
+	// It is kept next to uid so the forced-uid hook cannot read as an ownership
+	// claim (m-1).
+	owner int
+	// rootFD is <fsRoot>, trashFD is <fsRoot>/.trash, uidFD is the per-user
+	// directory. Only uidFD is needed to move things; the others exist because
+	// each was opened without O_NOFOLLOW's guarantee for the components above it,
+	// and closing them is what releases the reference.
+	rootFD  int
+	trashFD int
+	uidFD   int
+	// stickyUnsupported is the name of the filesystem when it cannot store
+	// S_ISVTX, which the caller prints once as the §8 warning.
+	stickyUnsupported string
+}
+
+// openTrashDirs returns the basket of fsRoot, creating whatever of it is missing
+// (FR-25) and refusing anything unsafe (FR-26). fsRoot must be canonical: it came
+// from fsRootOf, and a path with ".." in it would build a basket on some other
+// filesystem than the operand is on.
+func openTrashDirs(fsRoot string) (*trashDirs, error) {
+	if err := checkCanonicalPath(fsRoot); err != nil {
+		return nil, err
+	}
+	uid, err := trashUID()
+	if err != nil {
+		return nil, err
+	}
+	// The name comes from the hook, the ownership expectation from the process
+	// (m-1): keeping the two apart in one variable is what made the hook useless.
+	owner := os.Getuid()
+	d := &trashDirs{fsRoot: fsRoot, uid: uid, owner: owner, rootFD: -1, trashFD: -1, uidFD: -1}
+	defer func() {
+		if d.uidFD < 0 {
+			d.close()
+		}
+	}()
+
+	d.rootFD, err = openatDir(atFDCWD, fsRoot, true)
+	if err != nil {
+		return nil, fmt.Errorf("cannot open %s: %w", quoteName(fsRoot), err)
+	}
+	name, err := trashDirNameFromEnv()
+	if err != nil {
+		return nil, err
+	}
+	d.trashPath = cleanMountPath(fsRoot + "/" + name)
+	trashFD, err := ensureTrashDir(d.rootFD, name, d.trashPath, owner)
+	if err != nil {
+		return nil, err
+	}
+	d.trashFD = trashFD
+
+	uidName := strconv.Itoa(uid)
+	d.uidPath = d.trashPath + "/" + uidName
+	uidFD, err := ensurePerUserDir(d.trashFD, uidName, d.uidPath, owner)
+	if err != nil {
+		return nil, err
+	}
+	d.uidFD = uidFD
+
+	if magic, err := fstatfsType(d.trashFD); err == nil {
+		if fsName, ok := stickyBitUnsupported(magic); ok {
+			d.stickyUnsupported = fsName
+		}
+	}
+	return d, nil
+}
+
+// close releases the descriptors. Called on every path that obtained at least one.
+func (d *trashDirs) close() {
+	for _, fd := range []int{d.uidFD, d.trashFD, d.rootFD} {
+		if fd >= 0 {
+			closeFD(fd)
+		}
+	}
+	d.uidFD, d.trashFD, d.rootFD = -1, -1, -1
+}
+
+// ensureTrashDir returns a descriptor for <root>/<name>, creating it when it is
+// missing. The order is deliberate: stat without following, act on the errno, then
+// re-open without following and check *that* object. Creating and then checking
+// the same name again would be a window in which a hostile /tmp-like root could
+// replace the component between the two steps (NFR-3).
+// ensureDir returns a descriptor for name under dirFD, creating it with createMode
+// when it is missing and refusing anything the check rejects.
+//
+// The order is deliberate. The name is inspected with lstat semantics, checked,
+// then opened *without following links*, and the opened object is checked again:
+// the first check gives the FR-26 message for a symlink or a plain file, the
+// second one is about the object the descriptor really refers to. Skipping the
+// first would report "too many levels of symbolic links" where the specification
+// promises the FR-26 diagnostic; skipping the second would leave a window in which
+// the component between the two calls is replaced by something else (NFR-3).
+func ensureDir(dirFD int, name, displayPath string, createMode uint32, check func(string, syscall.Stat_t) error,
+	creationFailure func(error) error) (int, error) {
+	st, err := fstatAt(dirFD, name)
+	switch {
+	case err == nil:
+		if err := check(displayPath, st); err != nil {
+			return -1, err
+		}
+	case err == syscall.ENOENT:
+		if mkErr := mkdiratMode(dirFD, name, createMode); mkErr != nil && mkErr != syscall.EEXIST {
+			if creationFailure != nil {
+				return -1, creationFailure(mkErr)
+			}
+			return -1, fmt.Errorf("cannot create %s: %v", quoteName(displayPath), mkErr)
+		}
+	default:
+		return -1, fmt.Errorf("cannot read %s: %w", quoteName(displayPath), err)
+	}
+	fd, err := openatDir(dirFD, name, true)
+	if err != nil {
+		return -1, fmt.Errorf("cannot open %s: %w", quoteName(displayPath), err)
+	}
+	opened, err := fstatFD(fd)
+	if err != nil {
+		closeFD(fd)
+		return -1, fmt.Errorf("cannot read %s: %w", quoteName(displayPath), err)
+	}
+	if err := check(displayPath, opened); err != nil {
+		closeFD(fd)
+		return -1, err
+	}
+	// The mode is set after the checks, on the descriptor that was checked: mkdir
+	// applied the umask, and a basket cannot be allowed to inherit whatever umask
+	// the first caller had (FR-25). EPERM is tolerated because on a filesystem
+	// without Unix permissions the mode is a mount option; the §8 warning is the
+	// honest report there.
+	if chmodErr := fchmodFD(fd, createMode); chmodErr != nil && chmodErr != syscall.EPERM {
+		closeFD(fd)
+		return -1, fmt.Errorf("cannot set mode %o on %s: %w", createMode, quoteName(displayPath), chmodErr)
+	}
+	return fd, nil
+}
+
+func ensureTrashDir(rootFD int, name, displayPath string, owner int) (int, error) {
+	return ensureDir(rootFD, name, displayPath, trashRootMode,
+		func(path string, st syscall.Stat_t) error { return checkTrashRootStat(path, st, owner) },
+		func(err error) error { return trashCreateError(displayPath, err, owner) })
+}
+
+// ensurePerUserDir returns a descriptor for <trash>/<uid>, creating it when it is
+// missing (FR-25, FR-26).
+func ensurePerUserDir(trashFD int, name, displayPath string, owner int) (int, error) {
+	return ensureDir(trashFD, name, displayPath, perUserMode,
+		func(path string, st syscall.Stat_t) error { return checkPerUserStat(path, st, owner) }, nil)
+}
+
+// checkTrashRootStat is FR-26 for the shared directory: a real directory, not a
+// symbolic link, owned by root or by us, and not world-writable unless the sticky
+// bit stops other users from deleting each other's entries.
+func checkTrashRootStat(path string, st syscall.Stat_t, owner int) error {
+	switch st.Mode & syscall.S_IFMT {
+	case syscall.S_IFDIR:
+	case syscall.S_IFLNK:
+		return unsafeTrashDirError(path, "it is a symbolic link")
+	default:
+		return unsafeTrashDirError(path, "it is not a directory")
+	}
+	if st.Uid != 0 && int(st.Uid) != owner {
+		return unsafeTrashDirError(path, fmt.Sprintf("owner is uid %d", st.Uid))
+	}
+	if st.Mode&0o002 != 0 && st.Mode&syscall.S_ISVTX == 0 {
+		return unsafeTrashDirError(path, "it is world-writable without the sticky bit")
+	}
+	return nil
+}
+
+// checkPerUserStat is FR-26 for <trash>/<uid>: ours alone, and 0700 alone.
+func checkPerUserStat(path string, st syscall.Stat_t, owner int) error {
+	if st.Mode&syscall.S_IFMT == syscall.S_IFLNK {
+		return unsafeTrashDirError(path, "it is a symbolic link")
+	}
+	if st.Mode&syscall.S_IFMT != syscall.S_IFDIR {
+		return unsafeTrashDirError(path, "it is not a directory")
+	}
+	if int(st.Uid) != owner {
+		return unsafeTrashDirError(path, fmt.Sprintf("owner is uid %d", st.Uid))
+	}
+	if st.Mode&0o777 != perUserMode {
+		return unsafeTrashDirError(path, fmt.Sprintf("mode is %o, want %o", st.Mode&0o777, perUserMode))
+	}
+	return nil
+}
+
+// unsafeTrashDirError is the FR-26 message. The reason is appended after the
+// fixed text: the message a user searches for stays exactly as specified, and the
+// detail that tells them which check failed is still there.
+func unsafeTrashDirError(path, reason string) error {
+	return fmt.Errorf("unsafe trash directory %s: unexpected owner or mode (%s)", quoteName(path), reason)
+}
+
+// trashCreateError is FR-28: a basket that cannot be created in the root of a
+// filesystem owned by root comes with the command that would fix it.
+//
+// The hint is printed only where `--init` would actually help — the permission
+// family — because §8 ties the message to "permission denied", and telling a user
+// to run something as root over ENOSPC or EDQUOT sends them to the wrong problem.
+// The plain half of the message is unchanged for every cause (FR-6: the OS reason is
+// always the last thing the user reads).
+func trashCreateError(path string, cause error, owner int) error {
+	if owner != 0 && (cause == syscall.EACCES || cause == syscall.EPERM || cause == syscall.EROFS) {
+		// syscall.Errno formats as the lowercase kernel reason ("permission denied"),
+		// which is what the FR-28 message asks for.
+		// The root is printed raw, not through quoteName: §8 fixes this message with
+		// an unquoted path ("trash --init /"), and the path here is a file system root,
+		// which in practice is a mount point without spaces. A root that does need
+		// quoting shows the raw bytes, so the user copies the path and quotes it
+		// themselves; recorded as a message limitation in docs/stage1.md.
+		return fmt.Errorf("cannot create %s: %v (create it as root: trash --init %s)",
+			quoteName(path), cause, dirForInitHint(path))
+	}
+	return fmt.Errorf("cannot create %s: %w", quoteName(path), cause)
+}
+
+// dirForInitHint drops the ".trash" component from the path in the hint, so the
+// suggestion is "trash --init /" for "/.trash" and not "trash --init /.trash"
+// (FR-28).
+func dirForInitHint(path string) string {
+	i := len(path)
+	for i > 1 && path[i-1] == '/' {
+		i--
+	}
+	if j := lastSlash(path[:i]); j >= 0 {
+		if j == 0 {
+			return "/"
+		}
+		return path[:j]
+	}
+	return "/"
+}
+
+func lastSlash(s string) int {
+	for i := len(s) - 1; i >= 0; i-- {
+		if s[i] == '/' {
+			return i
+		}
+	}
+	return -1
+}

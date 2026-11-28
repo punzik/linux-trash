@@ -366,3 +366,91 @@ func readMountTable(path string) ([]mountEntry, error) {
 	defer f.Close()
 	return parseMountinfo(f)
 }
+
+// The FR-20 root lookup, as the engine calls it. Until substage 1b the chain
+// mountinfoPath → readMountTable → fsRootFor → fsRootByDevice existed only inside
+// tests, which meant the fallback FR-20 promises was unreachable in the binary
+// (R7-2/R8-6). This is the one place that decides the order, so the decision is
+// written down here:
+//
+//   1. the path must be canonical — refused before anything is read;
+//   2. the mount table from mountinfoPath() decides, longest mount point wins;
+//   3. the table is *unusable* (unreadable, unparsable, or covering nothing for
+//      this path) → the st_dev walk. An empty table counts as unusable: it parses,
+//      and answering "no mount point covers /x" for a path that is obviously under
+//      "/" would be a bug, not an FR-20 fallback.
+//
+// The source of the answer is part of the result because FR-21 (cross-device) and
+// FR-22 (pseudo-filesystem) have different evidence in the two modes: only the
+// mount table names the filesystem, and statfs f_type is the fallback there too.
+
+// rootSource tells how a root was found, which is what FR-22 reads to decide
+// whether it has the evidence it needs.
+type rootSource int
+
+const (
+	rootFromMountinfo rootSource = iota
+	rootFromDevice
+)
+
+func (s rootSource) String() string {
+	if s == rootFromDevice {
+		return "st_dev"
+	}
+	return "mountinfo"
+}
+
+// fsRootSelection is the answer of the FR-20 lookup for one operand.
+type fsRootSelection struct {
+	// root is the filesystem root path: canonical, no trailing slash but "/".
+	root string
+	// dev is st_dev of that filesystem, which is what FR-21 compares with the
+	// st_dev of the operand.
+	dev uint64
+	// source records which of the two FR-20 modes produced the answer.
+	source rootSource
+	// entry is the covering mount entry; zero in the st_dev mode, where there is
+	// no filesystem name to report (FR-22 then falls back to statfs f_type).
+	entry mountEntry
+}
+
+// fsRootOf selects the filesystem root of path, whose directory part must already
+// be resolved (FR-20). path may be a file: the st_dev walk only needs it to exist.
+func fsRootOf(path string) (fsRootSelection, error) {
+	if err := checkCanonicalPath(path); err != nil {
+		return fsRootSelection{}, err
+	}
+	entries, tableErr := readMountTable(mountinfoPath())
+	if tableErr == nil && len(entries) > 0 {
+		e, err := fsRootFor(path, entries)
+		if err == nil {
+			return fsRootSelection{root: e.mountPoint, dev: e.dev, source: rootFromMountinfo, entry: e}, nil
+		}
+		tableErr = err
+	}
+	// The fallback of FR-20: walk up until st_dev changes. It answers the same
+	// question with less evidence, so the reason the table was unusable is kept in
+	// the error only when this fails too — otherwise the caller would have nothing
+	// to report about a root chosen without the mount table.
+	root, dev, devErr := fsRootByDeviceWithDev(path)
+	if devErr != nil {
+		return fsRootSelection{}, fmt.Errorf(
+			"cannot find the filesystem root of %s: mount table %q is unusable (%v), and the "+
+				"st_dev fallback failed too: %w", quoteName(path), mountinfoPath(), tableErr, devErr)
+	}
+	return fsRootSelection{root: root, dev: dev, source: rootFromDevice}, nil
+}
+
+// fsRootByDeviceWithDev is fsRootByDevice plus the st_dev of the root it picked,
+// which FR-21 needs and the caller would otherwise have to lstat again.
+func fsRootByDeviceWithDev(path string) (string, uint64, error) {
+	root, err := fsRootByDevice(path)
+	if err != nil {
+		return "", 0, err
+	}
+	st, err := lstatPath(root)
+	if err != nil {
+		return "", 0, err
+	}
+	return root, st.Dev, nil
+}

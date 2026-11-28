@@ -191,3 +191,87 @@ func closeFD(fd int) {
 		_ = syscall.Close(fd)
 	}
 }
+
+// fchmodFD sets the mode of an open descriptor. It exists because mkdirat applies
+// the process umask, while FR-25 promises exact modes for the trash directory:
+// the mode has to be stated once, after creation, on the object that was created.
+func fchmodFD(fd int, mode uint32) error {
+	return syscall.Fchmod(fd, mode)
+}
+
+// openatJournal opens (or creates) the metadata journal inside the per-user trash
+// directory (FR-40).
+//
+// The flags are written out here instead of arriving as a parameter: the AC-24 rule
+// can only clear a destructive open when it can evaluate the flag word at the raw
+// call site, and a wrapper that took the mode as an argument would make every
+// caller invisible to it (AC-24, R5-1, R11-1). The mode is append-only, O_NOFOLLOW
+// so a replaced component cannot point the writer at a different file, and O_CREAT
+// because the first run has to create the journal. It is the one destructive open
+// in the program: O_APPEND can extend a file, O_CREAT can create one, so this call
+// site is the entry `sys_linux.go:O_APPEND|O_CREAT|O_WRONLY#1` in
+// docs/allowlist.md.
+func openatJournal(dirFD int, name string) (int, error) {
+	const journalFlags = syscall.O_WRONLY | syscall.O_APPEND | syscall.O_CREAT | syscall.O_NOFOLLOW
+	p, err := syscall.BytePtrFromString(name)
+	if err != nil {
+		return -1, err
+	}
+	fd, _, errno := syscall.Syscall6(syscall.SYS_OPENAT, uintptr(dirFD),
+		uintptr(unsafe.Pointer(p)), uintptr(journalFlags), uintptr(indexFileMode), 0, 0)
+	if errno != 0 {
+		return -1, errno
+	}
+	return int(fd), nil
+}
+
+// openatReadOnly opens an existing file inside a directory for reading and refuses
+// a symbolic link (FR-27, FR-44). No destructive bit: reading the journal cannot
+// change it.
+func openatReadOnly(dirFD int, name string) (int, error) {
+	const readOnlyFlags = syscall.O_RDONLY | syscall.O_NOFOLLOW
+	p, err := syscall.BytePtrFromString(name)
+	if err != nil {
+		return -1, err
+	}
+	fd, _, errno := syscall.Syscall6(syscall.SYS_OPENAT, uintptr(dirFD),
+		uintptr(unsafe.Pointer(p)), uintptr(readOnlyFlags), 0, 0, 0)
+	if errno != 0 {
+		return -1, errno
+	}
+	return int(fd), nil
+}
+
+// flockExclusive takes the writer lock of the journal (FR-43). It blocks until the
+// lock is free; closing the descriptor releases it, which is why there is no unlock
+// function left to forget.
+func flockExclusive(fd int) error {
+	return syscall.Flock(fd, syscall.LOCK_EX)
+}
+
+// fsyncFD flushes a file to the device (FR-42: the staged record has to be on disk
+// before the move happens).
+func fsyncFD(fd int) error {
+	return syscall.Fsync(fd)
+}
+
+// writeFD writes a whole buffer to a descriptor, looping over short writes. It
+// exists so the journal writer never leaves half a record behind: a partial line is
+// a malformed line, and a malformed line is a lost record (FR-42, FR-44).
+func writeFD(fd int, buf []byte) (int, error) {
+	written := 0
+	for written < len(buf) {
+		n, err := syscall.Write(fd, buf[written:])
+		if n < 0 {
+			n = 0
+		}
+		written += n
+		if err != nil {
+			return written, err
+		}
+		if n == 0 {
+			return written, syscall.EIO
+		}
+	}
+	return written, nil
+}
