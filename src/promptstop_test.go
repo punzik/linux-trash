@@ -1,0 +1,258 @@
+package main
+
+import (
+	"bytes"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// A stop signal has to reach a question that is waiting for an answer. Before 1c3 the
+// program never blocked on input, so FR-37 could be answered by checking between
+// operands; with questions it cannot, because a caught signal does not interrupt a
+// blocked read.
+
+// pipeStdin is a stdin that only ends when the test says so: reading it blocks, which is
+// the state a signal has to break out of.
+type pipeStdin struct {
+	r *io.PipeReader
+	w *io.PipeWriter
+}
+
+func newPipeStdin() *pipeStdin {
+	r, w := io.Pipe()
+	return &pipeStdin{r: r, w: w}
+}
+
+func (p *pipeStdin) Read(b []byte) (int, error) { return p.r.Read(b) }
+
+// close releases the reader the test leaves behind: the goroutine that was waiting for
+// an answer finishes here rather than when the process exits.
+func (p *pipeStdin) close() {
+	_ = p.w.Close()
+	_ = p.r.Close()
+}
+
+// notifiedStderr says when the first bytes of a question have been written, so a test can
+// act at the moment the program is waiting instead of by sleeping.
+type notifiedStderr struct {
+	mu   sync.Mutex
+	buf  bytes.Buffer
+	once sync.Once
+	seen chan struct{}
+}
+
+func newNotifiedStderr() *notifiedStderr { return &notifiedStderr{seen: make(chan struct{})} }
+
+func (w *notifiedStderr) Write(b []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	n, err := w.buf.Write(b)
+	w.once.Do(func() { close(w.seen) })
+	return n, err
+}
+
+func (w *notifiedStderr) String() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.String()
+}
+
+// firedStopped is the same question stopSignal.stopped() asks of its own channel, written
+// out so that a test can be the signal instead of killing the test process.
+func firedStopped(fired <-chan struct{}) stoppedFunc {
+	return func() bool {
+		select {
+		case <-fired:
+			return true
+		default:
+			return false
+		}
+	}
+}
+
+// runAsking starts a run that asks about victim, waits for the question to appear, and
+// hands back the channel the exit code arrives on. The wait is bounded: a question sent
+// to a stream nobody reads would otherwise hang the run until the test binary times out,
+// which looks like a slow machine and not like the broken wiring it is.
+func runAsking(t *testing.T, s *runState, errOut *notifiedStderr, operands []string) chan int {
+	t.Helper()
+	done := make(chan int, 1)
+	go func() { done <- s.runOperands(operands) }()
+	select {
+	case <-errOut.seen:
+	case code := <-done:
+		t.Fatalf("the run ended before it asked anything: exit=%d, stderr=%q", code, errOut.String())
+	case <-time.After(10 * time.Second):
+		t.Fatalf("no question on stderr within 10s; stderr so far: %q", errOut.String())
+	}
+	return done
+}
+
+func waitForStop(t *testing.T, done chan int, errOut *notifiedStderr) int {
+	t.Helper()
+	select {
+	case code := <-done:
+		return code
+	case <-time.After(5 * time.Second):
+		t.Fatalf("the run is still waiting for an answer after the signal; stderr=%q", errOut.String())
+	}
+	return exitFailure
+}
+
+func TestStopSignalReachesAWaitingQuestion(t *testing.T) {
+	// The shape of the case the reviewer measured: the program stands at a question,
+	// the user presses Ctrl-C, and what must follow is a stopped run with the object
+	// where it was — not a run that waits for a keystroke and then moves it.
+	fixedMoveClock(t)
+	dir := t.TempDir()
+	victim := filepath.Join(dir, "keepme")
+	if err := os.WriteFile(victim, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	fired := make(chan struct{})
+	stdin := newPipeStdin()
+	defer stdin.close()
+	errOut := newNotifiedStderr()
+
+	s := newRunState(interactiveOptions(), stdin, &bytes.Buffer{}, errOut)
+	defer s.close()
+	// A basket of its own: without it a run that gets as far as a move writes its
+	// journal into the real /tmp/.trash of whoever runs the tests.
+	installTestBasket(t, s, dir, dir)
+	s.stopped = firedStopped(fired)
+	s.prompt.stop = fired
+
+	done := runAsking(t, s, errOut, []string{victim})
+	close(fired) // the signal
+
+	if code := waitForStop(t, done, errOut); code != exitSignal {
+		t.Errorf("exit = %d, want %d (FR-37)", code, exitSignal)
+	}
+	if _, err := lstatPath(victim); err != nil {
+		t.Errorf("the operand moved after the signal: %v", err)
+	}
+	if strings.Contains(errOut.String(), "cannot move") {
+		t.Errorf("stderr = %q, want no error line for a run stopped by a signal", errOut.String())
+	}
+}
+
+func TestStopSignalFromARealSignal(t *testing.T) {
+	// The other half: the installed handler closes the same channel the questions wait
+	// on, so a real SIGINT arriving while a question is open reaches the question too.
+	// Without that wiring the read keeps waiting and this test times out.
+	fixedMoveClock(t)
+	dir := t.TempDir()
+	victim := filepath.Join(dir, "keepme")
+	if err := os.WriteFile(victim, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	stdin := newPipeStdin()
+	defer stdin.close()
+	errOut := newNotifiedStderr()
+	stop := installStopSignal()
+	defer stop.release()
+
+	s := newRunState(interactiveOptions(), stdin, &bytes.Buffer{}, errOut)
+	defer s.close()
+	installTestBasket(t, s, dir, dir)
+	s.stopped = stop.stopped
+	s.prompt.stop = stop.fire
+
+	done := runAsking(t, s, errOut, []string{victim})
+	if err := syscall.Kill(syscall.Getpid(), syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+
+	if code := waitForStop(t, done, errOut); code != exitSignal {
+		t.Errorf("exit = %d, want %d (FR-37)", code, exitSignal)
+	}
+	if _, err := lstatPath(victim); err != nil {
+		t.Errorf("the operand moved after the signal: %v", err)
+	}
+}
+
+func TestAnswerAfterAStopSignalDoesNotMove(t *testing.T) {
+	// What the finding was really about: an answer typed after Ctrl-C must not move
+	// anything. Two operands, one signal — the second object must not even be asked
+	// about, because the run stops at 130 before the next operand.
+	fixedMoveClock(t)
+	dir := t.TempDir()
+	first := filepath.Join(dir, "a")
+	second := filepath.Join(dir, "b")
+	for _, p := range []string{first, second} {
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	fired := make(chan struct{})
+	stdin := newPipeStdin()
+	defer stdin.close()
+	errOut := newNotifiedStderr()
+
+	s := newRunState(interactiveOptions(), stdin, &bytes.Buffer{}, errOut)
+	defer s.close()
+	installTestBasket(t, s, dir, dir)
+	s.stopped = firedStopped(fired)
+	s.prompt.stop = fired
+
+	done := runAsking(t, s, errOut, []string{first, second})
+	close(fired)
+	// The keystrokes a user might still type after Ctrl-C.
+	if _, err := stdin.w.Write([]byte("y\ny\n")); err != nil {
+		t.Fatal(err)
+	}
+
+	if code := waitForStop(t, done, errOut); code != exitSignal {
+		t.Errorf("exit = %d, want %d", code, exitSignal)
+	}
+	for _, p := range []string{first, second} {
+		if _, err := lstatPath(p); err != nil {
+			t.Errorf("%s moved after the signal: %v", p, err)
+		}
+	}
+	if got := strings.Count(errOut.String(), "? "); got != 1 {
+		t.Errorf("stderr = %q, want exactly one question, the one the signal interrupted", errOut.String())
+	}
+}
+
+func TestAnswerArrivesThroughTheStopWiredPath(t *testing.T) {
+	// The path a real run always takes: removeMode wires the stop channel before the
+	// first operand, so an answer is read by a goroutine and the wait selects between
+	// the answer and a signal. Every other test here leaves the channel nil and takes
+	// the shortcut in answer, which is why this case needs saying: with the answer arm
+	// of that select broken — it returns "no" for every answer — the whole suite stays
+	// green while the built binary refuses every question, and a run of the binary is
+	// the only thing that shows it. The channel here is open and never closed: no
+	// signal is coming, and the answer still has to arrive.
+	fixedMoveClock(t)
+	e := newTestEngine(t, interactiveOptions())
+	e.s.prompt.stop = make(chan struct{})
+	e.feed("y\n", false)
+
+	src := filepath.Join(e.scratch, "go")
+	if err := os.WriteFile(src, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := e.s.runOperands([]string{src}); code != exitOK {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if _, err := lstatPath(src); !os.IsNotExist(err) {
+		t.Errorf("the answered operand is still there (lstat: %v): the answer was read but not believed",
+			err)
+	}
+	if recs := e.journalRecords(t); len(recs) != 2 || recs[1].State != stateTrashed {
+		t.Errorf("journal = %v, want a staged line and the move closed as trashed", recs)
+	}
+	if want := "trash: remove regular file " + quoteName(src) + "? "; e.errOut.String() != want {
+		t.Errorf("stderr = %q, want %q", e.errOut.String(), want)
+	}
+}

@@ -281,6 +281,7 @@ func checkOptionConflicts(o *options) error {
 // accepted but ignored changes what the user believes the run did.
 var stage1Options = map[string]bool{
 	"-f":                       true,
+	"-i":                       true, // FR-13, the questions of 1c3
 	"-r":                       true,
 	"-d":                       true,
 	"-v":                       true,
@@ -381,6 +382,15 @@ func (o *options) apply(id string) {
 		// "ask me nothing".
 		o.ignoreMissingFiles = true
 		o.interactive = interactiveNever
+	case "-i":
+		// FR-3: -i asks, and it takes back the promise -f made about a missing
+		// operand. Both fields move together and the last option written wins, which is
+		// what rm does in its own parser and what the corpus pins:
+		//
+		//	trash -i -f missing  -> silent, exit 0   (-f was last)
+		//	trash -f -i missing  -> an error, exit 1 (-i was last)
+		o.interactive = interactiveAlways
+		o.ignoreMissingFiles = false
 	case "-r":
 		o.recursive = true
 	case "-d":

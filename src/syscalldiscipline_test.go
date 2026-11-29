@@ -233,6 +233,7 @@ func syscallDisciplineViolations(t *testing.T, dir string) []string {
 		pos   token.Position
 		flags ast.Expr
 		nr    ast.Expr
+		args  []ast.Expr
 	}
 	var renameCalls []callSite
 	var rawCalls []callSite
@@ -256,7 +257,7 @@ func syscallDisciplineViolations(t *testing.T, dir string) []string {
 			if !isRawSyscallCall(info, x) || len(x.Args) == 0 {
 				return true
 			}
-			c := callSite{pos: fset.Position(x.Lparen), nr: x.Args[0]}
+			c := callSite{pos: fset.Position(x.Lparen), nr: x.Args[0], args: x.Args}
 			if denotes(info, x.Args[0], "sysRenameat2") {
 				if renameAudited && renameLayout.flagsArg >= 0 && len(x.Args) > renameLayout.flagsArg {
 					c.flags = x.Args[renameLayout.flagsArg]
@@ -298,6 +299,14 @@ func syscallDisciplineViolations(t *testing.T, dir string) []string {
 			name = name[i+1:] // "syscall.SYS_OPENAT" -> the member name
 		}
 		protected[name] = true
+	}
+	// The names that carry an operation selector are protected the same way: a local
+	// `tcgetsRequest := uintptr(TCSETS)` would keep the call site looking correct while
+	// changing what it does.
+	for _, layout := range rawSyscallLayouts {
+		if layout.request != "" {
+			protected[layout.request] = true
+		}
 	}
 	for id, obj := range info.Defs {
 		if obj == nil {
@@ -447,6 +456,28 @@ func syscallDisciplineViolations(t *testing.T, dir string) []string {
 			violations = append(violations, fmt.Sprintf(
 				"%s: raw syscall call uses %q; add it to allowedSyscallNumbers in this test only "+
 					"when the primitive is reviewed (FR-30, AC-24)", c.pos, name))
+		default:
+			// One number can perform several operations, and the word that picks the
+			// operation is read here rather than assumed: ioctl is TCGETS (a read of the
+			// terminal's own settings) or TCSETS (a write), and only the first is what
+			// isTerminal means. The position comes from the audit, exactly as the
+			// renameat2 flag position does, so an audit and a rule cannot disagree in
+			// silence (R11-1).
+			if name == ioctlRequestNumber {
+				layout, ok := rawSyscallLayouts[name]
+				switch {
+				case !ok || layout.requestArg < 0:
+					violations = append(violations, fmt.Sprintf(
+						"%s: %s is issued but rawSyscallLayouts gives it no request word to read", c.pos, name))
+				case len(c.args) <= layout.requestArg:
+					violations = append(violations, fmt.Sprintf(
+						"%s: the %s call has %d arguments, too few to carry the request word at %d",
+						c.pos, name, len(c.args), layout.requestArg))
+				default:
+					violations = append(violations,
+						checkRequestWord(info, typePkg, c.args[layout.requestArg], layout.request, c.pos)...)
+				}
+			}
 		}
 	}
 	return violations

@@ -119,10 +119,10 @@ type refusalKind int
 const (
 	refusalMove refusalKind = iota // trash: cannot move '<arg>': <reason>
 	refusalDots                    // trash: refusing to remove '.' or '..' directory: skipping '<arg>'
-	// refusalPrompts is an operand that FR-13 would ask about. The prompts themselves
-	// are substage 1c3; until they exist the operand is refused with the build-stage
-	// message instead of being moved without asking.
-	refusalPrompts
+	// A third kind lived here until 1c3: an operand that FR-13 would have asked about
+	// was refused with the build-stage message. The questions exist now, so the shape of
+	// that refusal has no caller, and an unused refusal kind is one a later stage could
+	// reach by accident.
 )
 
 // operandError is one refused operand. The engine prints it and decides whether -f
@@ -137,10 +137,6 @@ type operandError struct {
 }
 
 func (e *operandError) Error() string {
-	if e.kind == refusalPrompts {
-		return fmt.Sprintf("%v: %s is write-protected and needs the question of FR-13",
-			errNotImplemented, quoteName(e.arg))
-	}
 	if e.kind == refusalDots {
 		return fmt.Sprintf("refusing to remove '.' or '..' directory: skipping %s", quoteName(e.arg))
 	}

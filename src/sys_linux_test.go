@@ -322,7 +322,7 @@ func TestFaccessWritableMatchesRmRule(t *testing.T) {
 	// A symlink is judged by its target, because faccessat follows it and the
 	// target here is write-protected. That is exactly why FR-13 and remove.c:212-218
 	// never ask about a symlink: the engine must skip this check for links, which
-	// needsPrompt does. A dangling link answers ENOENT for the same reason, so the
+	// writeProtected does. A dangling link answers ENOENT for the same reason, so the
 	// rule cannot be "an error here means write-protected" without the lstat.
 	link := filepath.Join(dir, "link")
 	if err := os.Symlink("ro", link); err != nil {

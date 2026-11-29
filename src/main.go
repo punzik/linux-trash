@@ -9,6 +9,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -57,11 +58,15 @@ func removeMode(o *options, stdin io.Reader, stdout, stderr io.Writer) int {
 		return exitFailure
 	}
 
-	s := newRunState(o, stdout, stderr)
+	s := newRunState(o, stdin, stdout, stderr)
 	defer s.close()
 	stop := installStopSignal()
 	defer stop.release()
 	s.stopped = stop.stopped
+	// A question of FR-12 blocks on stdin, and a caught signal does not interrupt a
+	// blocked read on its own: without this the run sat at the question through Ctrl-C
+	// and moved the operand when an answer arrived afterwards. rm dies there.
+	s.prompt.stop = stop.fire
 
 	return s.runOperands(o.operands)
 }
@@ -83,6 +88,14 @@ func (s *runState) runOperands(args []string) int {
 		}
 		_, err := s.moveOperand(arg)
 		if err == nil {
+			continue
+		}
+		if errors.Is(err, errDeclined) {
+			// FR-13: an answer of "no" leaves the operand where it is and is not a
+			// failure. Printing it would turn every declined question into an error line,
+			// and counting it would make `trash -i x` with the answer "n" exit 1 where rm
+			// exits 0. It is decided before -f is consulted: the two rules answer
+			// different questions about the same operand.
 			continue
 		}
 		if hidden, ok := hiddenByForce(err, s.o); ok && hidden {
@@ -116,34 +129,60 @@ func main() {
 // release puts the terminal back for the caller, which matters most in tests: a handler
 // left installed would swallow Ctrl-C for the rest of the test binary's life.
 type stopSignal struct {
-	ch   chan os.Signal
-	seen bool
+	ch chan os.Signal
+	// fire is closed on the first signal. It exists because a receive hands a value to
+	// one receiver only: the operand loop asks stopped(), while a blocked question of
+	// FR-12 has to wait for the same signal without eating the one the loop reads.
+	fire chan struct{}
+	done chan struct{}
 }
 
 // installStopSignal takes the handler for the duration of one run.
 func installStopSignal() *stopSignal {
-	st := &stopSignal{ch: make(chan os.Signal, 1)}
+	st := &stopSignal{
+		ch:   make(chan os.Signal, 1),
+		fire: make(chan struct{}),
+		done: make(chan struct{}),
+	}
 	signal.Notify(st.ch, syscall.SIGINT, syscall.SIGTERM)
+	go st.watch()
 	return st
 }
 
-// stopped reports whether a signal has arrived. It is sticky: a signal that arrives
-// while an operand is being moved must stop the run even if it is delivered after that
-// operand finished.
-func (st *stopSignal) stopped() bool {
-	if st.seen {
-		return true
-	}
+// watch turns the first signal into a closed fire. A blocked read is not interrupted by
+// a caught signal on its own, so anything waiting for input waits on fire instead: since
+// the questions of FR-12 the program does block on stdin, and rm dies at a prompt on
+// Ctrl-C instead of going on to move what it had asked about.
+//
+// The goroutine ends with the run: release closes done, and a signal that already
+// arrived leaves it nothing to do.
+func (st *stopSignal) watch() {
 	select {
 	case <-st.ch:
-		st.seen = true
-	default:
+		close(st.fire)
+	case <-st.done:
 	}
-	return st.seen
+}
+
+// stopped reports whether a signal has arrived. It is sticky by construction: fire is
+// closed once and stays closed. A signal that arrives while an operand is being moved
+// therefore still stops the run after that operand.
+func (st *stopSignal) stopped() bool {
+	select {
+	case <-st.fire:
+		return true
+	default:
+		return false
+	}
 }
 
 func (st *stopSignal) release() {
 	signal.Stop(st.ch)
+	select {
+	case <-st.done:
+	default:
+		close(st.done)
+	}
 }
 
 // run is the testable body of main.

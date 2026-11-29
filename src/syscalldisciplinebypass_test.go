@@ -171,13 +171,7 @@ func TestSyscallDisciplineGuardFailsOnBypasses(t *testing.T) {
 	numericNumber := "package main\n\nimport \"syscall\"\n\n" +
 		"func sneakyNumeric() {\n\t_, _, _ = syscall.Syscall6(316, 0, 0, 0, 0, 0, 0)\n}\n"
 
-	for _, tc := range []struct {
-		name     string
-		file     string
-		text     string
-		patch    func(string) string
-		ruleText string
-	}{
+	for _, tc := range []bypassCase{
 		{
 			name: "second renameat2 call without the flag", file: "extra.go", text: splitCall,
 			ruleText: "want exactly one in sys_linux.go",
@@ -326,74 +320,89 @@ func TestSyscallDisciplineGuardFailsOnBypasses(t *testing.T) {
 			ruleText: "want 1 (RENAME_NOREPLACE from linux/fs.h)",
 		},
 	} {
-		dir := t.TempDir()
-		// The tests run inside src/, so the sources of the program are the .go files
-		// of the current directory.
-		sources, err := filepath.Glob("*.go")
+		tc.run(t)
+	}
+}
+
+// bypassCase is one way to break the rule from inside a program that still compiles.
+// The mutation is applied to a copy of the real sources, which is what makes these
+// tests about the guard rather than about a fixture that only looks like the program.
+type bypassCase struct {
+	name     string
+	file     string
+	text     string
+	patch    func(string) string
+	ruleText string
+}
+
+func (tc bypassCase) run(t *testing.T) {
+	dir := t.TempDir()
+	// The tests run inside src/, so the sources of the program are the .go files
+	// of the current directory.
+	sources, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied, patched := 0, false
+	for _, src := range sources {
+		if strings.HasSuffix(src, "_test.go") {
+			continue
+		}
+		data, err := os.ReadFile(src)
 		if err != nil {
 			t.Fatal(err)
 		}
-		copied, patched := 0, false
-		for _, src := range sources {
-			if strings.HasSuffix(src, "_test.go") {
-				continue
+		text := string(data)
+		if tc.patch != nil && filepath.Base(src) == "sys_linux.go" {
+			text = tc.patch(text)
+			if text == string(data) {
+				t.Fatalf("%s: the patch did not change sys_linux.go, so the test is stale", tc.name)
 			}
-			data, err := os.ReadFile(src)
-			if err != nil {
-				t.Fatal(err)
-			}
-			text := string(data)
-			if tc.patch != nil && filepath.Base(src) == "sys_linux.go" {
-				text = tc.patch(text)
-				if text == string(data) {
-					t.Fatalf("%s: the patch did not change sys_linux.go, so the test is stale", tc.name)
-				}
-				patched = true
-			}
-			if err := os.WriteFile(filepath.Join(dir, filepath.Base(src)), []byte(text), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			copied++
+			patched = true
 		}
-		if copied == 0 {
-			t.Fatalf("%s: no sources copied, the check would pass vacuously", tc.name)
+		if err := os.WriteFile(filepath.Join(dir, filepath.Base(src)), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
 		}
-		if tc.patch != nil && !patched {
-			t.Fatalf("%s: sys_linux.go was not found to patch", tc.name)
+		copied++
+	}
+	if copied == 0 {
+		t.Fatalf("%s: no sources copied, the check would pass vacuously", tc.name)
+	}
+	if tc.patch != nil && !patched {
+		t.Fatalf("%s: sys_linux.go was not found to patch", tc.name)
+	}
+	if tc.file != "" {
+		path := filepath.Join(dir, tc.file)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
 		}
-		if tc.file != "" {
-			path := filepath.Join(dir, tc.file)
-			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, []byte(tc.text), 0o600); err != nil {
-				t.Fatal(err)
-			}
+		if err := os.WriteFile(path, []byte(tc.text), 0o600); err != nil {
+			t.Fatal(err)
 		}
-		v := syscallDisciplineViolations(t, dir)
-		if len(v) == 0 {
-			t.Errorf("%s: the guard accepted it, want a violation", tc.name)
-			continue
+	}
+	v := syscallDisciplineViolations(t, dir)
+	if len(v) == 0 {
+		t.Errorf("%s: the guard accepted it, want a violation", tc.name)
+		t.FailNow() // the case is decided by the failure above
+	}
+	// The copy has to be a program: a mutation that merely fails to type-check
+	// would produce "violations" that say nothing about the guard, and a case that
+	// does both would pass on the strength of the real violation while proving
+	// nothing (R4-8). So any type error fails the case, whatever else was found.
+	if bad := violationsWithPrefix(v, "type check:"); len(bad) > 0 {
+		t.Errorf("%s: the copy does not type-check, so it is not a program:\n  %s",
+			tc.name, strings.Join(bad, "\n  "))
+		t.FailNow() // the case is decided by the failure above
+	}
+	matched := false
+	for _, x := range v {
+		if strings.Contains(x, tc.ruleText) {
+			matched = true
+			t.Logf("%s -> %s", tc.name, x)
 		}
-		// The copy has to be a program: a mutation that merely fails to type-check
-		// would produce "violations" that say nothing about the guard, and a case that
-		// does both would pass on the strength of the real violation while proving
-		// nothing (R4-8). So any type error fails the case, whatever else was found.
-		if bad := violationsWithPrefix(v, "type check:"); len(bad) > 0 {
-			t.Errorf("%s: the copy does not type-check, so it is not a program:\n  %s",
-				tc.name, strings.Join(bad, "\n  "))
-			continue
-		}
-		matched := false
-		for _, x := range v {
-			if strings.Contains(x, tc.ruleText) {
-				matched = true
-				t.Logf("%s -> %s", tc.name, x)
-			}
-		}
-		if !matched {
-			t.Errorf("%s: reported %v, want a violation containing %q", tc.name, v, tc.ruleText)
-		}
+	}
+	if !matched {
+		t.Errorf("%s: reported %v, want a violation containing %q", tc.name, v, tc.ruleText)
 	}
 }
 
@@ -442,6 +451,7 @@ func TestGuardAcceptsLegitimateOpens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	copied := 0
 	for _, src := range sources {
 		if strings.HasSuffix(src, "_test.go") {
 			continue
@@ -453,6 +463,12 @@ func TestGuardAcceptsLegitimateOpens(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, filepath.Base(src)), data, 0o600); err != nil {
 			t.Fatal(err)
 		}
+		copied++
+	}
+	// An empty copy would turn the assertion below into a fact about an empty directory
+	// rather than about this program, and a test that cannot fail is worse than none.
+	if copied == 0 {
+		t.Fatal("no sources copied, the check would pass vacuously")
 	}
 	if err := os.WriteFile(filepath.Join(dir, "legit.go"), []byte(legit), 0o600); err != nil {
 		t.Fatal(err)

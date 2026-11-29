@@ -200,6 +200,11 @@ type runState struct {
 	stdout io.Writer
 	stderr io.Writer
 	view   *fsView
+	// prompt is the question channel of FR-12/FR-13 for this run. It belongs to the
+	// state because the answers arrive through one stream: the buffered reader that asks
+	// about the second operand has to be the one that asked about the first, or an
+	// answer typed as "y\ny\n" would be read twice from the same position.
+	prompt *prompter
 	// stopped is the FR-37 check between operands. nil means "never", which is what
 	// every caller that does not install a signal handler wants.
 	stopped stoppedFunc
@@ -223,11 +228,12 @@ type runBasket struct {
 	warnedSticky bool
 }
 
-func newRunState(o *options, stdout, stderr io.Writer) *runState {
+func newRunState(o *options, stdin io.Reader, stdout, stderr io.Writer) *runState {
 	return &runState{
 		o:       o,
 		stdout:  stdout,
 		stderr:  stderr,
+		prompt:  newPrompter(o, stdin, stderr),
 		view:    newFSView(),
 		stamp:   trashTime(),
 		baskets: map[string]*runBasket{},
@@ -268,29 +274,10 @@ func (s *runState) basketFor(fsRoot string) (*runBasket, error) {
 	return b, nil
 }
 
-// needsPrompt is the conservative stand-in for FR-13 while the prompts themselves are
-// still ahead of this build (substage 1c3). The full rule — the TTY condition,
-// can_write_any_file, the sticky-directory case, -i and -I — belongs to 1c3; what
-// matters here is the direction of the mistake. Silently moving an object that rm
-// would have asked about is the failure mode this gate exists to prevent; refusing an
-// operand that 1c3 might have moved costs the user one line of output.
-//
-// -f asks nothing (FR-8, FR-13), so with force there is nothing to stand in for.
-// A symbolic link is never write-protected: the link itself is what moves (FR-33),
-// and its permission bits do not gate anything.
-func (s *runState) needsPrompt(ref *operandRef) bool {
-	if s.o.interactive == interactiveNever {
-		return false
-	}
-	if ref.st.Mode&syscall.S_IFMT == syscall.S_IFLNK {
-		return false
-	}
-	return faccessWritable(ref.dirFD, ref.name) != nil
-}
-
 // moveOperand performs one operand and returns the path the object has now. The error
 // it returns is either an *operandError, which the caller prints as "cannot move", or
-// a program-level failure that carries its own wording.
+// a program-level failure that carries its own wording. errDeclined is neither: it is
+// the answer "no", which FR-13 defines as not being an error.
 func (s *runState) moveOperand(arg string) (string, error) {
 	ref, err := checkOperand(arg, s.view, s.o.allowMountedSubtrees, s.o.oneFileSystem)
 	if err != nil {
@@ -301,12 +288,17 @@ func (s *runState) moveOperand(arg string) (string, error) {
 	// FR-9 and FR-13 are answered before the destination is touched. A refusal is a
 	// refusal: it must not leave a `<root>/.trash/<uid>` pair behind on a filesystem
 	// where nothing has been moved yet (1c1 made the same promise about reads, and
-	// `trash dir` without -r|-d is the ordinary way to hit this).
+	// `trash dir` without -r|-d is the ordinary way to hit this). The question sits here
+	// for the same reason: "no" must not create a basket either.
 	if err := classifyOperand(&ref, s.o.recursive, s.o.removeEmptyDirectories); err != nil {
 		return "", err
 	}
-	if s.needsPrompt(&ref) {
-		return "", &operandError{arg: arg, kind: refusalPrompts}
+	asked, err := s.prompt.ask(&ref)
+	if err != nil {
+		return "", err
+	}
+	if !asked {
+		return "", errDeclined
 	}
 
 	b, err := s.basketFor(ref.root.root)
@@ -463,8 +455,11 @@ func hiddenByForce(err error, o *options) (hidden bool, operand bool) {
 	if !errors.As(err, &oe) {
 		return false, false
 	}
-	if o.interactive != interactiveNever {
-		return false, true
-	}
-	return oe.hiddenByForce(), true
+	// FR-8 asks one question of the option set: is ignore_missing_files set? It is the
+	// field itself and not a guess from the interactive mode, because the two are not
+	// the same promise: -i takes ignore_missing_files back (rm.c:268-271, and FR-3 says
+	// so), while --interactive=never leaves it alone. Reading the mode instead would
+	// hide a missing operand for `--interactive=never missing` as though -f had been
+	// given, which is the kind of silence this gate is not allowed to produce.
+	return o.ignoreMissingFiles && oe.hiddenByForce(), true
 }

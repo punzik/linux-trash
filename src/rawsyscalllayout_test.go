@@ -23,6 +23,10 @@ var allowedSyscallNumbers = map[string]bool{
 	"syscall.SYS_MKDIRAT": true,
 	"sysFstatAt":          true, // newfstatat / fstatat, per architecture
 	"sysRenameat2":        true, // only ever with RENAME_NOREPLACE, checked above
+	// The one ioctl of the program: TCGETS, which is what isatty(3) is. It joins the
+	// list because a raw call with a number nobody reviewed is invisible to every rule
+	// here (AC-24), not because it can change anything: see isTerminal.
+	"syscall.SYS_IOCTL": true,
 }
 
 // rawSyscallLayout is what the guard knows about the argument layout of one syscall
@@ -39,6 +43,18 @@ type rawSyscallLayout struct {
 	kind string
 	// why records why -1 is safe: the call cannot overwrite anything that exists.
 	why string
+	// requestArg is the index, in the *call*, of the word that selects which operation
+	// the number performs, or -1 when the call has none. For ioctl this is not a flag
+	// word but a request: TCGETS reads the terminal and TCSETS writes it, and the two
+	// share one syscall number. Without this field an audited number would say "the
+	// arguments were reviewed" while the one argument that picks the operation was read
+	// by nobody, which is R8-2 again one level down.
+	requestArg int
+	// request is the constant that word is allowed to denote, and requestWhy says what
+	// that constant is. Only the number named in ioctlRequestNumber has a rule that
+	// reads a request word.
+	request    string
+	requestWhy string
 }
 
 // rawSyscallLayouts must cover every number in allowedSyscallNumbers. That is the
@@ -47,18 +63,34 @@ type rawSyscallLayout struct {
 // list was closed, the layout was not.
 var rawSyscallLayouts = map[string]rawSyscallLayout{
 	// Syscall6(nr, dirfd, path, flags, mode, _, _)
-	"syscall.SYS_OPENAT": {flagsArg: 3, kind: "open"},
+	"syscall.SYS_OPENAT": {flagsArg: 3, kind: "open", requestArg: -1},
 	// Syscall6(nr, olddirfd, oldpath, newdirfd, newpath, flags, _): the flag word is
 	// the sixth argument, not the fourth, and its bits mean RENAME_*, not O_* (the
 	// engine's own call is what proved the earlier position wrong).
-	"sysRenameat2": {flagsArg: 5, kind: "rename"},
+	"sysRenameat2": {flagsArg: 5, kind: "rename", requestArg: -1},
 	// mkdirat(dirfd, path, mode): no flag word; a directory is created or the call
 	// fails with EEXIST, it never replaces anything.
-	"syscall.SYS_MKDIRAT": {flagsArg: -1, kind: "", why: "mode only; EEXIST on an existing name"},
+	"syscall.SYS_MKDIRAT": {flagsArg: -1, kind: "", why: "mode only; EEXIST on an existing name", requestArg: -1},
 	// fstatat(dirfd, path, statbuf, flags): reads, and the flags are query flags
 	// (AT_SYMLINK_NOFOLLOW), not access modes.
-	"sysFstatAt": {flagsArg: -1, kind: "", why: "a read; its flags are query flags"},
+	"sysFstatAt": {flagsArg: -1, kind: "", why: "a read; its flags are query flags", requestArg: -1},
+	// ioctl(fd, request, argpointer): the request word is the whole meaning of the
+	// call. The program issues TCGETS and nothing else, and TCGETS copies the terminal's
+	// own settings into a buffer the caller owns — it cannot touch a file.
+	"syscall.SYS_IOCTL": {
+		flagsArg:   -1,
+		kind:       "",
+		why:        "no flag word; the third argument is a pointer, not a mode",
+		requestArg: 2,
+		request:    "tcgetsRequest",
+		requestWhy: "TCGETS reads terminal attributes, which is what isatty(3) does; the requests that write (TCSETS, TCFLSH, TIOCSTI) are not this number",
+	},
 }
+
+// ioctlRequestNumber is the one syscall number whose request word a rule reads. The
+// layout above and the rule in syscalldiscipline_test.go have to agree on it: an audit
+// that names a position no rule looks at is how R8-2 and R11-1 were both produced.
+const ioctlRequestNumber = "syscall.SYS_IOCTL"
 
 // rawSyscallLayoutsCrossCheck reports numbers that are on the allow-list but have no
 // audited layout, and layouts whose number is not on the list (a stale audit). The two
@@ -92,6 +124,30 @@ func rawSyscallLayoutsCrossCheck(allowed map[string]bool,
 				"%s is allowed as a raw syscall number but rawSyscallLayouts says nothing about its "+
 					"arguments, so no rule reads them (R8-2)", nr))
 			continue
+		}
+		// A request word is a second kind of argument that decides what the call does,
+		// and it is audited the same way: an audit that declares a position no rule
+		// reads, or a rule that reads a position the audit does not declare, is the
+		// failure R11-1 was about.
+		if layout.requestArg >= 0 {
+			if nr != ioctlRequestNumber {
+				problems = append(problems, fmt.Sprintf(
+					"%s is declared to carry a request word at argument %d, but only %s has a rule "+
+						"that reads one", nr, layout.requestArg, ioctlRequestNumber))
+			}
+			if layout.request == "" {
+				problems = append(problems, fmt.Sprintf(
+					"%s declares a request word at argument %d without naming the constant it must "+
+						"denote, so nothing constrains which operation runs", nr, layout.requestArg))
+			}
+			if layout.requestWhy == "" {
+				problems = append(problems, fmt.Sprintf(
+					"%s names the request %s without saying why that operation is safe", nr, layout.request))
+			}
+		} else if layout.request != "" || layout.requestWhy != "" {
+			problems = append(problems, fmt.Sprintf(
+				"%s names a request (%s) for a call the audit says has no request word; the audit "+
+					"describes a call that is not the one being issued", nr, layout.request))
 		}
 		if layout.flagsArg < 0 {
 			if layout.why == "" {
@@ -198,9 +254,36 @@ func TestAllowedSyscallNumbersAreAudited(t *testing.T) {
 		{
 			name: "an unknown flag vocabulary",
 			mutate: func(a map[string]bool, l map[string]rawSyscallLayout) {
-				l["syscall.SYS_OPENAT"] = rawSyscallLayout{flagsArg: 3, kind: "mode"}
+				l["syscall.SYS_OPENAT"] = rawSyscallLayout{flagsArg: 3, kind: "mode", requestArg: -1}
 			},
 			wantTag: "syscall.SYS_OPENAT",
+		},
+		{
+			name: "a request word declared for a number with no rule that reads it",
+			mutate: func(a map[string]bool, l map[string]rawSyscallLayout) {
+				l["syscall.SYS_MKDIRAT"] = rawSyscallLayout{
+					flagsArg: -1, why: "mode only", requestArg: 2, request: "mode", requestWhy: "x",
+				}
+			},
+			wantTag: "syscall.SYS_MKDIRAT",
+		},
+		{
+			name: "a request word with no constant named",
+			mutate: func(a map[string]bool, l map[string]rawSyscallLayout) {
+				layout := l[ioctlRequestNumber]
+				layout.request = ""
+				l[ioctlRequestNumber] = layout
+			},
+			wantTag: ioctlRequestNumber,
+		},
+		{
+			name: "a request named for a call the audit says has no request word",
+			mutate: func(a map[string]bool, l map[string]rawSyscallLayout) {
+				layout := l["sysFstatAt"]
+				layout.request = "tcgetsRequest"
+				l["sysFstatAt"] = layout
+			},
+			wantTag: "sysFstatAt",
 		},
 	} {
 		allowed, layouts := copySyscallLayouts()

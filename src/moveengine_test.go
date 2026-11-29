@@ -35,14 +35,30 @@ func newTestEngine(t *testing.T, o *options, basketOn ...string) *testEngine {
 		o = newOptions()
 	}
 	out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
-	s := newRunState(o, out, errOut)
+	// The answers of this run are empty and stdin is not a terminal, which is what an
+	// engine driven by a test that says nothing gets: no question of FR-13 is answered
+	// yes, and none is even asked unless -i is on. A test that wants to answer uses
+	// feed.
+	s := newRunState(o, nil, out, errOut)
 
 	root := scratch
 	if len(basketOn) > 0 {
 		root = basketOn[0]
 	}
+	dirs := installTestBasket(t, s, scratch, root)
+	t.Cleanup(func() { s.close() })
+	return &testEngine{s: s, dirs: dirs, out: out, errOut: errOut, scratch: scratch}
+}
+
+// installTestBasket builds a basket under root and installs it in s under the filesystem
+// root the engine will resolve for it, then returns the handles. A test that constructs
+// its own runState — one that needs writers other than the fixture's buffers — calls this
+// instead of copying the setup, because a run without a basket of its own writes its
+// journal into the real /tmp/.trash of whoever runs the tests.
+func installTestBasket(t *testing.T, s *runState, operandRoot, basketRoot string) *trashDirs {
+	t.Helper()
 	uid := os.Getuid()
-	trashPath := filepath.Join(root, trashDirName)
+	trashPath := filepath.Join(basketRoot, trashDirName)
 	uidPath := filepath.Join(trashPath, strconv.Itoa(uid))
 	for _, mk := range []struct {
 		path string
@@ -65,19 +81,20 @@ func newTestEngine(t *testing.T, o *options, basketOn ...string) *testEngine {
 		t.Fatalf("open %s: %v", uidPath, err)
 	}
 	dirs := &trashDirs{
-		fsRoot: root, trashPath: trashPath, uidPath: uidPath,
+		fsRoot: basketRoot, trashPath: trashPath, uidPath: uidPath,
 		uid: uid, owner: uid, rootFD: -1, trashFD: -1, uidFD: uidFD,
 	}
 	b := &runBasket{dirs: dirs, nameMax: defaultNameMax}
-	// The key is the filesystem root the engine resolved for the operand, so the
-	// fixture has to be installed under the same name the lookup would produce.
-	sel, err := fsRootOf(scratch)
+	// The key is the filesystem root the engine resolves for the *operand*, while the
+	// basket's own fields say where the basket is. Keeping the two apart is the whole
+	// point of the cross-device test: a basket on another device has to be found under
+	// the operand's key, or the run would open a real basket instead of reporting FR-21.
+	sel, err := fsRootOf(operandRoot)
 	if err != nil {
-		t.Fatalf("fsRootOf(%s): %v", scratch, err)
+		t.Fatalf("fsRootOf(%s): %v", operandRoot, err)
 	}
 	s.baskets[sel.root] = b
-	t.Cleanup(func() { s.close() })
-	return &testEngine{s: s, dirs: dirs, out: out, errOut: errOut, scratch: scratch}
+	return dirs
 }
 
 // journalRecords returns the journal of this engine's basket as parsed records.
@@ -339,7 +356,7 @@ func TestRefusalDoesNotCreateTheBasket(t *testing.T) {
 		}
 	})
 
-	s := newRunState(newOptions(), &bytes.Buffer{}, &bytes.Buffer{})
+	s := newRunState(newOptions(), nil, &bytes.Buffer{}, &bytes.Buffer{})
 	defer s.close()
 
 	victim := filepath.Join(dir, "dir")

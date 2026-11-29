@@ -193,11 +193,10 @@ func TestParseArgsInformationalOptionsStopParsing(t *testing.T) {
 
 func TestParseArgsRefusesUnimplemented(t *testing.T) {
 	// An option this build does not act on is refused rather than accepted and
-	// ignored: silently ignoring -i would make the run look like the one the user
-	// asked for (FR-30, NFR-4). The removal flags the engine implements (-f, -r, -R,
-	// -d, -v) are covered by TestParseArgsSetsRemovalFlags.
+	// ignored: silently ignoring -I would make the run look like the one the user
+	// asked for (FR-30, NFR-4). -i is no longer in this list: 1c3 gave it the questions
+	// of FR-13, and TestParseArgsSetsRemovalFlags covers what it sets.
 	for _, argv := range [][]string{
-		{"-i"},
 		{"-I"},
 		{"--interactive"},
 		{"--interactive=always", "file"},
@@ -219,6 +218,39 @@ func TestParseArgsRefusesUnimplemented(t *testing.T) {
 		}
 		if !errors.Is(err, errNotImplemented) {
 			t.Errorf("parseArgs(%v) = %v, want errNotImplemented", argv, err)
+		}
+	}
+}
+
+func TestParseArgsRepeatedForceAndAsk(t *testing.T) {
+	// FR-3: the last of -f and -i decides both fields, and it decides both of them.
+	// rm does this in its own parser (rm.c:262-272), and the pairs are the ones a user
+	// writes when changing their mind on the command line. ignore_missing_files is not
+	// a consequence of the interactive mode: -i takes it back, --interactive=never
+	// would not, so a rule that reads one field from the other is wrong about one of
+	// the two rows.
+	for _, tc := range []struct {
+		argv        []string
+		interactive interactiveMode
+		missingOK   bool
+	}{
+		{[]string{"-i"}, interactiveAlways, false},
+		{[]string{"-f"}, interactiveNever, true},
+		{[]string{"-f", "-i"}, interactiveAlways, false},
+		{[]string{"-i", "-f"}, interactiveNever, true},
+		{[]string{"-i", "-f", "-i"}, interactiveAlways, false},
+		{[]string{"-f", "-i", "-f"}, interactiveNever, true},
+		{[]string{"-if"}, interactiveNever, true},   // grouped: -i then -f
+		{[]string{"-fi"}, interactiveAlways, false}, // grouped: -f then -i
+	} {
+		o, err := parseArgs(tc.argv)
+		if err != nil {
+			t.Errorf("parseArgs(%v) = %v, want no error", tc.argv, err)
+			continue
+		}
+		if o.interactive != tc.interactive || o.ignoreMissingFiles != tc.missingOK {
+			t.Errorf("parseArgs(%v) gave interactive=%v ignore_missing_files=%v, want %v and %v (FR-3)",
+				tc.argv, o.interactive, o.ignoreMissingFiles, tc.interactive, tc.missingOK)
 		}
 	}
 }

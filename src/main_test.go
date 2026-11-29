@@ -2,6 +2,10 @@ package main
 
 import (
 	"bytes"
+	"go/ast"
+	"go/parser"
+	"go/printer"
+	"go/token"
 	"strings"
 	"testing"
 )
@@ -129,4 +133,92 @@ func TestMountinfoPathOverride(t *testing.T) {
 	if got := mountinfoPath(); got != "/tmp/table" {
 		t.Errorf("mountinfoPath() with an override = %q, want /tmp/table", got)
 	}
+}
+
+func TestMainPassesTheThreeStreamsToRun(t *testing.T) {
+	// main is the last place where the streams of a question are chosen, and no test can
+	// reach it: every test enters through run and hands it its own buffers. A wrong
+	// descriptor here — the answers read from nil, the question sent to the wrong
+	// standard stream — is invisible to the whole suite while the installed binary asks
+	// questions nobody can answer. That is the same class of gap the round-3 major was,
+	// one level up, so the wiring is pinned where it is written.
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "main.go", nil, 0)
+	if err != nil {
+		t.Fatalf("parse main.go: %v", err)
+	}
+	var body *ast.BlockStmt
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if ok && fn.Name.Name == "main" && fn.Recv == nil {
+			body = fn.Body
+			break
+		}
+	}
+	if body == nil {
+		t.Fatal("main not found in main.go")
+	}
+	if len(body.List) != 1 {
+		t.Fatalf("main has %d statements, want the one os.Exit(run(...)) this check reads",
+			len(body.List))
+	}
+
+	// The shape first: main stays the thin exit wrapper AC-12 asks for, and run keeps
+	// the four arguments in order. Text rather than a name walk, because the point is
+	// that nothing else is wired here.
+	got := render(t, body.List[0])
+	want := "os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))"
+	if got != want {
+		t.Errorf("main is %s, want %s", got, want)
+	}
+	// And the argument that carries the questions, named separately so the message says
+	// which stream moved.
+	runCall := innerRunCall(t, body.List[0])
+	names := make([]string, 0, len(runCall.Args))
+	for _, a := range runCall.Args {
+		names = append(names, render(t, a))
+	}
+	if strings.Join(names, " ") != "os.Args[1:] os.Stdin os.Stdout os.Stderr" {
+		t.Errorf("run(%s): the stdin the answers come from and the stderr the questions go to "+
+			"are chosen here and are invisible to every test that enters through run (FR-12, FR-13)",
+			strings.Join(names, ", "))
+	}
+}
+
+// innerRunCall reads the run(...) that main's single os.Exit statement wraps, and fails
+// on any other shape: this check exists to notice a change, not to skip one.
+func innerRunCall(t *testing.T, stmt ast.Stmt) *ast.CallExpr {
+	t.Helper()
+	expr, ok := stmt.(*ast.ExprStmt)
+	if !ok {
+		t.Fatalf("main's statement is %T, want a bare call", stmt)
+	}
+	outer, ok := expr.X.(*ast.CallExpr)
+	if !ok {
+		t.Fatalf("main's expression is %T, want os.Exit(...)", expr.X)
+	}
+	if sel, ok := outer.Fun.(*ast.SelectorExpr); !ok || sel.Sel.Name != "Exit" {
+		t.Fatalf("main calls something other than os.Exit: %s", render(t, outer.Fun))
+	}
+	if len(outer.Args) != 1 {
+		t.Fatalf("os.Exit has %d arguments, want the one it wraps", len(outer.Args))
+	}
+	inner, ok := outer.Args[0].(*ast.CallExpr)
+	if !ok {
+		t.Fatalf("os.Exit wraps %T, want run(...)", outer.Args[0])
+	}
+	if id, ok := inner.Fun.(*ast.Ident); !ok || id.Name != "run" {
+		t.Fatalf("os.Exit wraps %s, want run(...): the body of main must stay a call to run "+
+			"(AC-12: all output through run)", render(t, inner.Fun))
+	}
+	return inner
+}
+
+func render(t *testing.T, node any) string {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := printer.Fprint(&buf, token.NewFileSet(), node); err != nil {
+		t.Fatalf("render %T: %v", node, err)
+	}
+	return buf.String()
 }

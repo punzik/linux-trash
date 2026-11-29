@@ -189,6 +189,27 @@ func faccessWritable(dirFD int, name string) error {
 // wOk is W_OK; the syscall package does not export the access mode constants.
 const wOk = 2
 
+// tcgetsRequest is TCGETS, the ioctl that reads a terminal's attributes. It is the
+// number isatty(3) asks for: glibc's isatty issues TCGETS and calls a descriptor a
+// terminal when that succeeds and nothing else. The value is the same on every
+// architecture this project builds for, so it is not split across sysnum_*.go the way
+// the architecture-dependent syscall numbers are.
+const tcgetsRequest = 0x5401
+
+// isTerminal reports whether fd is a terminal, which is the half of FR-13 that decides
+// whether a write-protected object is asked about at all: without `-i` the question is
+// asked only when somebody is standing at the keyboard to answer it.
+//
+// TCGETS copies the terminal's own settings out. It cannot change a byte of anything and
+// it carries no flag word, which is why it joins the syscall allow-list (AC-24) with
+// flagsArg -1 rather than under a vocabulary some rule has to read.
+func isTerminal(fd int) bool {
+	var t syscall.Termios
+	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, uintptr(fd),
+		uintptr(tcgetsRequest), uintptr(unsafe.Pointer(&t)))
+	return errno == 0
+}
+
 // closeFD closes a raw descriptor, ignoring the error: nothing is left to do
 // with the descriptors here, and they are all read-only.
 func closeFD(fd int) {

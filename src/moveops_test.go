@@ -11,9 +11,11 @@ import (
 // where, what stops the run (FR-6, FR-8, FR-11, FR-36, FR-37), and the one behaviour
 // that has to be refused until prompts exist (FR-13).
 
-func TestWriteProtectedOperandIsRefusedUntilPromptsExist(t *testing.T) {
-	// FR-13 asks before a write-protected object moves. The prompts are substage 1c3,
-	// so until then the operand must be refused rather than moved in silence.
+func TestWriteProtectedOperandMovesWhenNobodyCanAnswer(t *testing.T) {
+	// FR-13 asks about a write-protected object only where an answer can arrive. With
+	// no terminal on stdin the object moves without a word, which is what rm does; the
+	// refusal this test used to pin was the stand-in of 1c2 for questions that did not
+	// exist yet.
 	fixedMoveClock(t)
 	if os.Geteuid() == 0 {
 		t.Skip("root is never asked whether a write-protected file may go (FR-13)")
@@ -24,35 +26,39 @@ func TestWriteProtectedOperandIsRefusedUntilPromptsExist(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := newTestEngine(t, nil)
-	_, err := e.s.moveOperand(src)
-	if err == nil {
-		t.Fatal("a write-protected operand moved without a prompt")
+	if _, err := e.s.moveOperand(src); err != nil {
+		t.Fatalf("moveOperand = %v, want the object moved without asking", err)
 	}
-	if !strings.Contains(err.Error(), "not implemented at this build stage") ||
-		!strings.Contains(err.Error(), "write-protected") {
-		t.Errorf("error = %v, want the build-stage refusal naming FR-13", err)
-	}
-	if _, err := lstatPath(src); err != nil {
-		t.Errorf("the operand was touched: %v", err)
-	}
-	if lines := journalLinesOf(t, e.dirs); len(lines) != 0 {
-		t.Errorf("journal = %v, want empty", lines)
+	if e.errOut.Len() != 0 {
+		t.Errorf("stderr = %q, want nothing: a run with no terminal must not ask", e.errOut.String())
 	}
 
-	// -f asks nothing (FR-8), so with it the same operand moves.
+	// -f asks nothing either (FR-8), and that path has to stay open even with a
+	// terminal: it is how a script moves a read-only file.
 	force := newOptions()
 	force.mark("-f")
 	force.ignoreMissingFiles = true
 	force.interactive = interactiveNever
+	src2 := filepath.Join(dir, "ro2")
+	if err := os.WriteFile(src2, []byte("x"), 0o444); err != nil {
+		t.Fatal(err)
+	}
 	e2 := newTestEngine(t, force)
-	if _, err := e2.s.moveOperand(src); err != nil {
+	e2.s.prompt.tty = true
+	if _, err := e2.s.moveOperand(src2); err != nil {
 		t.Fatalf("with -f the write-protected operand must move: %v", err)
+	}
+	if e2.errOut.Len() != 0 {
+		t.Errorf("stderr = %q, want no question with -f", e2.errOut.String())
 	}
 }
 
 func TestWriteProtectedSymlinkIsNotAskedAbout(t *testing.T) {
 	// FR-13: a symbolic link is never write-protected; the link is what moves and its
-	// permission bits gate nothing.
+	// permission bits gate nothing. The fixture has to claim a terminal, otherwise the
+	// question is never reached and the test would pass with the exemption deleted: the
+	// link's target here is mode 0444, which is exactly what faccessat reports through
+	// a link and what the exemption exists to ignore.
 	fixedMoveClock(t)
 	dir := t.TempDir()
 	target := filepath.Join(dir, "t")
@@ -64,8 +70,12 @@ func TestWriteProtectedSymlinkIsNotAskedAbout(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := newTestEngine(t, nil)
+	e.feed("", true) // a terminal, and nobody answering: a question here would decline
 	if _, err := e.s.moveOperand(link); err != nil {
 		t.Fatalf("moveOperand(symlink to a read-only file) = %v, want it to move", err)
+	}
+	if strings.Contains(e.errOut.String(), "? ") {
+		t.Errorf("stderr = %q, want no question: a link is not write-protected (FR-13)", e.errOut.String())
 	}
 }
 
