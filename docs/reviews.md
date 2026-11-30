@@ -1066,7 +1066,11 @@ minor 3 — все четыре источника EINVAL закрыты, minor 
 - Вердикт: **PASS** (blocker/major нет; 3 minor и 5 `note`; по «Строгости ревью» раунд с
   только minors/notes закрывает подэтап со списком отложенного)
 - Ревьюер: subagent (`general`, `aiserver/main`); дерево до и после его прогонов —
-  `md5sum src/*.go | md5sum` = `3a6fec0f…`; копеечные прогоны — в `/tmp/rev1c5-*`
+  `md5sum src/*.go | md5sum` = `3a6fec0f…`. Копия дерева и логи прогонов ревьюера жили в
+  `/tmp/rev1c5-*`; после второго обесточивания `/tmp` пуст, поэтому доказательная база
+  вердикта — не те файлы, а цифры этой записи и отчёта 1c4, которые на итоговом дереве
+  (`80f0df1d…`) воспроизводятся заново: `scripts/mutants.py` для матрицы и команды gate из
+  `handoff` §6
 - Проверки: `gofmt -l src` — пусто; `go vet ./src` — чисто; `CGO_ENABLED=0 go build` — ok,
   статический ELF; `count=1` ok 40.0 s, `count=2` ok 79.1 s, `count=2 -shuffle=on` ok 76.7 s,
   `-race` ok 376.6 s; baseline ok 3.76 s (118 кейсов); `portbuild` — три платформы;
