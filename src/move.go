@@ -341,6 +341,16 @@ func (s *runState) moveOperand(arg string) (string, error) {
 	return dst, nil
 }
 
+// journalFailureError composes the error of a move that failed with the error of the index
+// that could not explain it. The operand's failure stays the cause and the headline: `%w`,
+// not `%s` — the errno of a refusal of the operation has to keep answering errors.Is after
+// the journal complaint is appended (AC-27), and the text of the operand's failure has to
+// stay in the message. The journal's own error is rendered as text: it explains the staged
+// record left behind, and nothing branches on it.
+func journalFailureError(opErr error, journalErr error) error {
+	return fmt.Errorf("%w (and the index could not be updated: %s)", opErr, journalErr)
+}
+
 // moveToBasket picks the name and performs the two-phase move (FR-42). The journal is
 // opened once and held across the rename: the staged record and the rename belong to
 // one operation, and FR-43 puts both under the same lock.
@@ -396,27 +406,25 @@ func (s *runState) moveToBasket(ref *operandRef, b *runBasket) (string, error) {
 			}
 			return name, nil
 		}
-		if errno := errnoOf(rerr); errno == syscall.EEXIST || errno == syscall.ENOTEMPTY {
+		retry, failure := renameVerdict(ref.arg, rerr)
+		if retry {
 			// Someone else claimed the name between the probe and the rename. The
 			// staged record of that attempt stays as it is: there is no object at
 			// that name, so --fsck resolves it as a failed phase (FR-43). The next
-			// suffix is the answer, not an error.
+			// suffix is the answer, not an error — and only for these errnos: a
+			// refusal of the flag never reaches this line (X-13).
 			continue
 		}
-		// EOPNOTSUPP means the filesystem has no RENAME_NOREPLACE, and this program
-		// has no answer for that yet: FR-32's fallback would be the one rename that
-		// overwrites an existing name, so it lands where a filesystem that needs it
-		// can be tested (substage 1c4, X-13). The operand is not touched either way.
-		// FR-42: the failure is recorded with the reason, so the journal explains
-		// the staged record instead of leaving it dangling.
+		// FR-42: the failure is recorded with the reason, so the journal explains the
+		// staged record instead of leaving it dangling.
 		if ferr := journal.journalFailed(staged, rerr); ferr != nil {
 			// The operand's own reason stays the headline; the journal problem is
 			// named next to it, because a staged record left behind is work for
-			// --fsck and the user must know it exists.
-			return "", fmt.Errorf("%s (and the index could not be updated: %s)",
-				&operandError{arg: ref.arg, errno: errnoOf(rerr)}, ferr)
+			// --fsck and the user must know it exists. The composition is
+			// journalFailureError, whose rule is tested in refusal_test.go.
+			return "", journalFailureError(failure, ferr)
 		}
-		return "", &operandError{arg: ref.arg, errno: errnoOf(rerr)}
+		return "", failure
 	}
 }
 

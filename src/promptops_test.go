@@ -89,20 +89,7 @@ func TestDeclinedOperandDoesNotCreateTheBasket(t *testing.T) {
 	// so the test can look for it without touching the real one.
 	fixedMoveClock(t)
 	dir := t.TempDir()
-	root, err := fsRootOf(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv(trashDirNameVar, "trash-decline-test")
-	basketPath := filepath.Join(root.root, "trash-decline-test")
-	if _, err := lstatPath(basketPath); !os.IsNotExist(err) {
-		t.Fatalf("%s already exists (lstat: %v): the test needs it absent", basketPath, err)
-	}
-	t.Cleanup(func() {
-		if err := os.RemoveAll(basketPath); err != nil {
-			t.Logf("cleanup %s: %v", basketPath, err)
-		}
-	})
+	basketPath := testBasketOverride(t, dir, "trash-decline-test")
 
 	victim := filepath.Join(dir, "f")
 	if err := os.WriteFile(victim, []byte("x"), 0o644); err != nil {

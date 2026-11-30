@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -311,13 +312,18 @@ func TestStopSignalFollowsARealSignal(t *testing.T) {
 }
 
 // writableDirOnOtherDevice returns a directory the tests may write to that is *not* on
-// the device of dir. Without a second writable filesystem the cross-device question can
-// only be asked of a table that lies, which is what the checks test does; here the
-// question is asked of two real devices, because this is the check whose answer decides
-// whether a rename is even attempted (FR-21).
+// the device of dir, or "" when the machine has none. Without a second writable
+// filesystem the cross-device question can only be asked of a table that lies, which is
+// what the checks test does; here the question is asked of two real devices, because this
+// is the check whose answer decides whether a rename is even attempted (FR-21).
 //
 // /tmp and /dev/shm are separate tmpfs mounts on the machines this project is developed
 // and tested on; anything else, and the test says so instead of asserting nothing.
+//
+// The answer is a subdirectory this helper creates and removes on the way out, not the
+// candidate itself. A caller builds a basket under whatever it is given, so returning
+// /dev/shm made the cross-device test write a real /dev/shm/.trash/<uid> into a shared
+// filesystem and leave it there for the next run of the program.
 func writableDirOnOtherDevice(t *testing.T, dir string) string {
 	t.Helper()
 	dev := deviceOf(t, dir)
@@ -326,14 +332,35 @@ func writableDirOnOtherDevice(t *testing.T, dir string) string {
 		if err != nil || st.Dev == dev {
 			continue
 		}
-		probe := filepath.Join(cand, "trash-crossdev-probe")
+		sub := filepath.Join(cand, "trash-crossdev-"+strconv.Itoa(os.Getpid()))
+		// The name carries this process's pid, so a directory under it can only be the
+		// leftover of an earlier run of this very suite — a run under -count=2 finds it.
+		// A fixture that does not remove what it creates is how /dev/shm got a basket.
+		if _, err := lstatPath(sub); err == nil {
+			t.Errorf("%s was left behind by an earlier run of this suite: a fixture removes what it creates", sub)
+			if err := os.RemoveAll(sub); err != nil {
+				t.Fatalf("remove the leftover %s: %v", sub, err)
+			}
+		}
+		if err := os.Mkdir(sub, 0o700); err != nil && !os.IsExist(err) {
+			continue
+		}
+		// The cleanup is registered before anything else is attempted under this
+		// directory: a candidate that was created but failed the write probe used to be
+		// abandoned here, and a directory left in a shared filesystem outlives the run.
+		t.Cleanup(func() {
+			if err := os.RemoveAll(sub); err != nil {
+				t.Logf("cleanup %s: %v", sub, err)
+			}
+		})
+		probe := filepath.Join(sub, "probe")
 		f, err := os.OpenFile(probe, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
 		if err != nil {
 			continue
 		}
 		f.Close()
 		os.Remove(probe)
-		return cand
+		return sub
 	}
 	return ""
 }

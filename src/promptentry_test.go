@@ -26,22 +26,7 @@ import (
 // who runs the tests in parallel or runs the mutations of the review report side by side.
 func entryTestBasket(t *testing.T, dir string) string {
 	t.Helper()
-	root, err := fsRootOf(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	name := "trash-entry-test-" + strconv.Itoa(os.Getpid())
-	t.Setenv(trashDirNameVar, name)
-	basketPath := filepath.Join(root.root, name)
-	if _, err := lstatPath(basketPath); !os.IsNotExist(err) {
-		t.Fatalf("%s already exists (lstat: %v): the test needs it absent", basketPath, err)
-	}
-	t.Cleanup(func() {
-		if err := os.RemoveAll(basketPath); err != nil {
-			t.Logf("cleanup %s: %v", basketPath, err)
-		}
-	})
-	return basketPath
+	return testBasketOverride(t, dir, "trash-entry-test")
 }
 
 // The decisions about a question that are made at one call site, in removeMode: the

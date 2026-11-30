@@ -284,6 +284,74 @@ func TestMoveRefusesWhenTheBasketIsOnAnotherDevice(t *testing.T) {
 	}
 }
 
+// testBasketOverride points the §6 override at a basket name this test owns, in the
+// filesystem root that `dir` lives in, and returns the path the basket would get. The name
+// carries the pid: these baskets live at the root of a real filesystem, where two suites
+// run at once by anyone who runs the tests in parallel or runs mutants side by side. The
+// fixture removes the basket on the way out — a basket left at a real root is a basket the
+// next run of the program finds and uses.
+func testBasketOverride(t *testing.T, dir, prefix string) string {
+	t.Helper()
+	root, err := fsRootOf(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := prefix + "-" + strconv.Itoa(os.Getpid())
+	t.Setenv(trashDirNameVar, name)
+	basketPath := filepath.Join(root.root, name)
+	if _, err := lstatPath(basketPath); !os.IsNotExist(err) {
+		t.Fatalf("%s already exists (lstat: %v): the test needs it absent", basketPath, err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(basketPath); err != nil {
+			t.Logf("cleanup %s: %v", basketPath, err)
+		}
+	})
+	return basketPath
+}
+
+func TestCrossDeviceFixtureDoesNotBasketTheSharedRoot(t *testing.T) {
+	// The basket a fixture installs has to live inside the directory the fixture made.
+	// The candidate of writableDirOnOtherDevice is a shared filesystem root — /dev/shm
+	// here — and a `.trash` created there is a real basket: the next run of the program
+	// finds it and writes its journal into it. The first version of that helper handed the
+	// candidate itself to the fixture, which left /dev/shm/.trash/<uid> behind.
+	dir := t.TempDir()
+	other := writableDirOnOtherDevice(t, dir)
+	if other == "" {
+		t.Skip("no second writable filesystem on this machine")
+	}
+	// The helper's answer must not be a filesystem root: a basket is built under whatever
+	// the caller is given, and the engine picks the same root this call returns.
+	otherRoot, err := fsRootOf(other)
+	if err != nil {
+		t.Skipf("fsRootOf(%s): %v — the machine gives no canonical second device", other, err)
+	}
+	if otherRoot.root == other {
+		t.Fatalf("writableDirOnOtherDevice returned the filesystem root %s: the basket built under it lands in a shared root", other)
+	}
+	shared, err := fsRootOf(filepath.Dir(other))
+	if err != nil {
+		t.Fatal(err)
+	}
+	basketPath := filepath.Join(shared.root, trashDirName)
+	// The check is about a basket appearing, not about one existing: a machine where
+	// somebody really trashed something onto this tmpfs is not broken, and failing its gate
+	// would be the test lying about the code.
+	_, existedErr := lstatPath(basketPath)
+	basketWasThere := existedErr == nil
+
+	e := newTestEngine(t, nil, other)
+
+	if !strings.HasPrefix(e.dirs.uidPath, other+string(filepath.Separator)) {
+		t.Errorf("the basket is at %s, outside the directory the fixture created (%s)",
+			e.dirs.uidPath, other)
+	}
+	if _, err := lstatPath(basketPath); err == nil && !basketWasThere {
+		t.Errorf("%s was created: a basket in a shared root outlives the test and is the basket the next run uses", basketPath)
+	}
+}
+
 func TestMoveCarriesASymlinkAndNotItsTarget(t *testing.T) {
 	fixedMoveClock(t)
 	dir := t.TempDir()
@@ -341,20 +409,7 @@ func TestMoveCarriesADanglingSymlink(t *testing.T) {
 // look for it without touching the real one, and it is removed on the way out.
 func TestRefusalDoesNotCreateTheBasket(t *testing.T) {
 	dir := t.TempDir()
-	root, err := fsRootOf(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv(trashDirNameVar, "trash-refusal-test")
-	basketPath := filepath.Join(root.root, "trash-refusal-test")
-	if _, err := lstatPath(basketPath); !os.IsNotExist(err) {
-		t.Fatalf("%s already exists (lstat: %v): the test needs it absent", basketPath, err)
-	}
-	t.Cleanup(func() {
-		if err := os.RemoveAll(basketPath); err != nil {
-			t.Logf("cleanup %s: %v", basketPath, err)
-		}
-	})
+	basketPath := testBasketOverride(t, dir, "trash-refusal-test")
 
 	s := newRunState(newOptions(), nil, &bytes.Buffer{}, &bytes.Buffer{})
 	defer s.close()

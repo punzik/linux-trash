@@ -134,6 +134,11 @@ type operandError struct {
 	errno   syscall.Errno
 	missing bool // lstat said ENOENT or ENOTDIR, which is what -f is about (FR-8)
 	kind    refusalKind
+	// moveRefused marks an errno that is the answer to the *operation* rather than an
+	// answer about the operand: an EINVAL from a rename is the filesystem refusing the
+	// non-replacing rename (X-13), not "there was nothing here", and -f must not hide it
+	// (FR-8, rev.16).
+	moveRefused bool
 }
 
 func (e *operandError) Error() string {
@@ -163,7 +168,15 @@ func (e *operandError) Unwrap() error {
 // including EROFS when the object really is absent on a read-only filesystem. It hides
 // nothing else: "Is a directory" stays an error with -f (the corpus case
 // dir-force-no-r pins exactly that).
+//
+// The list answers one question — "was there anything here?" — so an errno whose
+// answer is about the operation instead of the operand is not in it (FR-8, rev.16).
+// In `rm` that distinction did not exist: the only destructive call there is unlink,
+// and every errno of it answers the question about the object.
 func (e *operandError) hiddenByForce() bool {
+	if e.moveRefused {
+		return false
+	}
 	switch e.errno {
 	case syscall.ENOENT, syscall.ENOTDIR, syscall.EILSEQ, syscall.EINVAL:
 		return true

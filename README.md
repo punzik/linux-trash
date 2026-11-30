@@ -82,6 +82,8 @@ src/                 package main, flat by design (NFR-9)
   index.go           metadata record schema (FR-41)
   *_test.go          tests, including the corpus loader and the deletion guard
 scripts/baseline.sh  records the behaviour of rm
+scripts/mutants.py   mutation runner: copies the tree to /tmp, mutates the copy, reports
+                     which tests catch each mutant (never writes into the repository)
 testdata/rm-baseline the recorded reference behaviour (AC-3, FR-10)
 docs/requirements.md specification
 work/                local clone of coreutils, used as the behaviour reference

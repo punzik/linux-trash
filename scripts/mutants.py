@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""Mutant runner for the `trash` test suite.
+
+Why this lives in the repository and not in /tmp: a runner that edits the working tree
+leaves mutated code behind when it is killed, and any `go test` running at that moment
+reports on mutant code rather than on the project (this happened in the review of 1c4,
+round 2 — a `-count=1` there returned FAIL on a live mutant, not on the tree). /tmp is
+also not durable: one power loss and the runner and its matrix are gone while the report
+still points at them.
+
+Rules this runner implements, all of them lessons from reviews:
+
+  * it never writes into the repository — the mutation is applied to a copy in a private
+    directory under /tmp, and the hash of `src/*.go` of the repository is printed before
+    and after the run to prove it;
+  * a mutation pattern must occur exactly once in its file. "At least once" replaces the
+    first occurrence and can silently mutate something else;
+  * a mutant that creates files in the shared filesystem roots (M13/M14 create a basket
+    and a fixture directory in /dev/shm by construction) must not leave them behind: the
+    listing of /dev/shm, /tmp and /var/tmp is taken before the run and exactly what
+    appeared is removed afterwards — except a basket with records in its index, which is
+    data (NFR-4) and is kept with a message;
+  * the copy is hashed *after* it is made. Hashing it before the copy compares a leftover
+    of an earlier run with today's tree, which is a check that passes or fails by accident.
+
+Usage:
+    scripts/mutants.py            # the whole matrix
+    scripts/mutants.py M3 M12     # only the named mutants
+"""
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TREE = "/tmp/trash-mutants-tree"
+BAK = "/tmp/trash-mutants-bak"
+SHARED = ["/dev/shm", "/tmp", "/var/tmp"]
+
+# (name, file, pattern, replacement, test flag)
+MUTANTS = [
+    ("M1-nothing-refused", "src/refusal.go",
+     "return errno == syscall.EINVAL || errno == syscall.EOPNOTSUPP",
+     "return false", ""),
+    ("M2-everything-refused", "src/refusal.go",
+     "return errno == syscall.EINVAL || errno == syscall.EOPNOTSUPP",
+     "return true", ""),
+    ("M3-force-ignores-the-mark", "src/checks.go",
+     "\tif e.moveRefused {\n\t\treturn false\n\t}\n", "", ""),
+    ("M4-refusal-loses-the-operation-name", "src/refusal.go",
+     'return fmt.Sprintf("filesystem refused the non-replacing rename (%s)", errnoReason(errno))',
+     'return fmt.Sprintf("(%s)", errnoReason(errno))', ""),
+    ("M5-refusal-drops-the-errno", "src/refusal.go",
+     "return &operandError{arg: arg, errno: errno, reason: refusedRenameReason(errno), moveRefused: true}",
+     "return &operandError{arg: arg, reason: refusedRenameReason(errno), moveRefused: true}", ""),
+    ("M6-refusal-case-removed", "src/refusal.go",
+     "\tcase refusedByTheFilesystem(errno):\n\t\treturn false, refusedMoveError(arg, errno)\n", "", ""),
+    ("M7-refusal-retries", "src/refusal.go",
+     "\tcase refusedByTheFilesystem(errno):\n\t\treturn false, refusedMoveError(arg, errno)\n",
+     "\tcase refusedByTheFilesystem(errno):\n\t\treturn true, nil\n", ""),
+    ("M8-refusal-is-plain-errno", "src/refusal.go",
+     "\t\treturn false, refusedMoveError(arg, errno)",
+     "\t\treturn false, &operandError{arg: arg, errno: errno}", ""),
+    ("M9-everything-retries", "src/refusal.go",
+     "\tcase errno == syscall.EEXIST || errno == syscall.ENOTEMPTY:",
+     "\tcase true:", ""),
+    ("M10-collision-is-an-error", "src/refusal.go",
+     "\tcase errno == syscall.EEXIST || errno == syscall.ENOTEMPTY:\n\t\treturn true, nil\n",
+     "\tcase errno == syscall.EEXIST || errno == syscall.ENOTEMPTY:\n\t\treturn false, &operandError{arg: arg, errno: errno}\n", ""),
+    ("M11-taken-name-stops-the-loop", "src/move.go",
+     "\t\tcase err == nil:\n\t\t\tcontinue\n",
+     "\t\tcase err == nil:\n\t\t\treturn \"\", &operandError{arg: ref.arg, errno: syscall.EEXIST}\n", ""),
+    # The one that survives, and survives honestly: the EEXIST door needs a second process.
+    ("M12-loop-ignores-the-verdict", "src/move.go",
+     "\t\tretry, failure := renameVerdict(ref.arg, rerr)\n\t\tif retry {",
+     "\t\t_, failure := renameVerdict(ref.arg, rerr)\n\t\tif false {", ""),
+    ("M13-fixture-returns-shared-root", "src/move_test.go",
+     "\t\treturn sub\n", "\t\treturn cand\n", ""),
+    ("M14-fixture-leaves-its-dir", "src/move_test.go",
+     "\t\tt.Cleanup(func() {\n\t\t\tif err := os.RemoveAll(sub); err != nil {\n\t\t\t\tt.Logf(\"cleanup %s: %v\", sub, err)\n\t\t\t}\n\t\t})\n", "",
+     "-count=2"),
+    ("M15-refusal-drops-EOPNOTSUPP", "src/refusal.go",
+     "return errno == syscall.EINVAL || errno == syscall.EOPNOTSUPP",
+     "return errno == syscall.EINVAL", ""),
+    ("M16-composition-loses-the-chain", "src/move.go",
+     'return fmt.Errorf("%w (and the index could not be updated: %s)", opErr, journalErr)',
+     'return fmt.Errorf("%s (and the index could not be updated: %s)", opErr, journalErr)', ""),
+]
+
+
+def tree_hash(d):
+    """The same command the gate uses, so the number in the log is the one a reviewer
+    recomputes with `md5sum src/*.go | md5sum`."""
+    r = subprocess.run("md5sum src/*.go | md5sum", shell=True, cwd=d,
+                       capture_output=True, text=True)
+    return (r.stdout or "?").split()[0]
+
+
+def shared_listing():
+    got = set()
+    for root in SHARED:
+        try:
+            for name in os.listdir(root):
+                got.add(os.path.join(root, name))
+        except OSError:
+            pass
+    return got
+
+
+def clean_created(before):
+    """Remove what this run created in the shared roots — and only fixture-shaped paths.
+    A basket with records in its index is data (NFR-4): it is kept and said so."""
+    for p in sorted(shared_listing() - before):
+        if not re.search(r"/(\.trash|trash-crossdev-\d+|trash-(entry|decline|refusal)-test-\d+)$", p):
+            continue
+        idx = os.path.join(p, "index.jsonl")
+        try:
+            if os.path.getsize(idx) > 0:
+                print("   KEEP %s: %s has records — a basket with a journal is data, not litter"
+                      % (p, idx), flush=True)
+                continue
+        except OSError:
+            pass
+        subprocess.run(["rm", "-rf", p])
+        print("   cleaned %s (created by this run)" % p, flush=True)
+
+
+def fresh_tree():
+    for d in (TREE, BAK):
+        if os.path.exists(d):
+            shutil.rmtree(d)
+    os.makedirs(TREE)
+    for d in ("src", "scripts", "testdata"):
+        shutil.copytree(os.path.join(REPO, d), os.path.join(TREE, d))
+    shutil.copy(os.path.join(REPO, "go.mod"), os.path.join(TREE, "go.mod"))
+    if os.path.exists(os.path.join(REPO, "go.sum")):
+        shutil.copy(os.path.join(REPO, "go.sum"), os.path.join(TREE, "go.sum"))
+    os.makedirs(BAK)
+
+
+def apply_mut(m):
+    """Return an error string if the mutation cannot be applied safely."""
+    tgt = os.path.join(TREE, m[1])
+    shutil.copy(tgt, os.path.join(BAK, os.path.basename(m[1])))
+    s = open(tgt).read()
+    n = s.count(m[2])
+    if n == 0:
+        return "PATTERN-NOT-FOUND"
+    if n > 1:
+        return "PATTERN-NOT-UNIQUE (%d occurrences)" % n
+    open(tgt, "w").write(s.replace(m[2], m[3], 1))
+    return None
+
+
+def restore():
+    for f in os.listdir(BAK):
+        shutil.copy(os.path.join(BAK, f), os.path.join(TREE, "src", f))
+    shutil.rmtree(BAK)
+    os.makedirs(BAK)
+
+
+def run_tests(mut_name):
+    counts = mut_name[4] or "-count=1"
+    env = dict(os.environ)
+    env["GOFLAGS"] = "-mod=mod"
+    try:
+        r = subprocess.run(["go", "test", "./src/", counts], cwd=TREE,
+                           capture_output=True, text=True, env=env, timeout=1800)
+    except subprocess.TimeoutExpired:
+        return "TIMEOUT", []
+    out = (r.stdout or "") + (r.stderr or "")
+    if r.returncode == 0:
+        return "SURVIVED", []
+    if "[build failed]" in out or "cannot use" in out or "declared and not used" in out or "undefined:" in out:
+        return "TREE-BROKEN", []
+    return "KILLED", sorted(set(re.findall(r"--- FAIL: (Test\w+)", out)))
+
+
+def main():
+    wanted = sys.argv[1:]
+    matrix = [m for m in MUTANTS if not wanted or any(m[0].startswith(w) for w in wanted)]
+    before = shared_listing()
+    fresh_tree()
+    repo_hash = tree_hash(REPO)
+    print("repo src/*.go md5: %s" % repo_hash, flush=True)
+    # After the copy, not before: the hash of the copy has to be compared with the hash of
+    # the repository. Printed before the copy this compares a leftover of an earlier run.
+    tree = tree_hash(TREE)
+    print("tree src/*.go md5: %s  %s" % (tree, "(must equal the repo hash: this is what the run mutates)"
+                                          if tree == repo_hash else "*** DIFFERS FROM THE REPO ***"),
+          flush=True)
+
+    killed = survived = broken = 0
+    survivors = []
+    for m in matrix:
+        err = apply_mut(m)
+        if err:
+            print("=== %s: %s" % (m[0], err), flush=True)
+            broken += 1
+            restore()
+            continue
+        status, tests = run_tests(m)
+        clean_created(before)
+        print("=== %s: %s%s" % (m[0], status, ("" if not tests else " by %s" % tests)), flush=True)
+        if status == "KILLED":
+            killed += 1
+        elif status == "SURVIVED":
+            survived += 1
+            survivors.append(m[0])
+        else:
+            broken += 1
+        restore()
+
+    print("\n--- summary ---", flush=True)
+    print("killed  : %d of %d" % (killed, len(matrix)), flush=True)
+    print("survived: %s" % (survivors or "none"), flush=True)
+    print("broken  : %d" % broken, flush=True)
+    after = tree_hash(REPO)
+    print("repo src/*.go md5 after : %s  %s" % (after, "(must equal the value above: the runner never writes here)"
+                                                if after == repo_hash else "*** THE RUNNER WROTE INTO THE REPO ***"),
+          flush=True)
+    clean_created(before)
+
+
+main()

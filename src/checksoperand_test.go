@@ -16,28 +16,34 @@ import (
 
 func TestForceHidesOnlyWhatRmHides(t *testing.T) {
 	// FR-8, transcribed from remove.c: the list is closed, and EROFS is in it only
-	// for an object that is not there.
+	// for an object that is not there. The last two rows are the FR-8 rule of rev.16:
+	// the same errno as an answer of the operation, not of the question about the
+	// object, is not in the list (X-13).
 	cases := []struct {
 		errno   syscall.Errno
 		missing bool
+		refused bool
 		want    bool
 	}{
-		{syscall.ENOENT, true, true},
-		{syscall.ENOTDIR, true, true},
-		{syscall.EILSEQ, false, true},
-		{syscall.EINVAL, false, true},
-		{syscall.EROFS, true, true},
-		{syscall.EROFS, false, false},
-		{syscall.EACCES, false, false},
-		{syscall.EISDIR, false, false},
-		{syscall.EPERM, false, false},
-		{syscall.EXDEV, false, false},
-		{0, false, false},
+		{syscall.ENOENT, true, false, true},
+		{syscall.ENOTDIR, true, false, true},
+		{syscall.EILSEQ, false, false, true},
+		{syscall.EINVAL, false, false, true},
+		{syscall.EROFS, true, false, true},
+		{syscall.EROFS, false, false, false},
+		{syscall.EACCES, false, false, false},
+		{syscall.EISDIR, false, false, false},
+		{syscall.EPERM, false, false, false},
+		{syscall.EXDEV, false, false, false},
+		{syscall.EINVAL, false, true, false},
+		{syscall.EOPNOTSUPP, false, true, false},
+		{0, false, false, false},
 	}
 	for _, c := range cases {
-		e := &operandError{arg: "x", errno: c.errno, missing: c.missing}
+		e := &operandError{arg: "x", errno: c.errno, missing: c.missing, moveRefused: c.refused}
 		if got := e.hiddenByForce(); got != c.want {
-			t.Errorf("errno %v missing=%v: hiddenByForce = %v, want %v", c.errno, c.missing, got, c.want)
+			t.Errorf("errno %v missing=%v refused=%v: hiddenByForce = %v, want %v",
+				c.errno, c.missing, c.refused, got, c.want)
 		}
 	}
 }
