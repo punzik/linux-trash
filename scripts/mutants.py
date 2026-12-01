@@ -21,7 +21,13 @@ Rules this runner implements, all of them lessons from reviews:
     appeared is removed afterwards — except a basket with records in its index, which is
     data (NFR-4) and is kept with a message;
   * the copy is hashed *after* it is made. Hashing it before the copy compares a leftover
-    of an earlier run with today's tree, which is a check that passes or fails by accident.
+    of an earlier run with today's tree, which is a check that passes or fails by accident;
+  * on a normal exit the runner removes its own scratch (`/tmp/trash-mutants-tree`,
+    `/tmp/trash-mutants-bak`). They are ~1.3 MB of the repository's source, they are not
+    visible to the shared-root gate check (which looks for baskets, not for directories),
+    and a stale copy is exactly what the "hash after the copy" rule exists to catch — so
+    the cheapest fix is not to leave one behind. A killed run still leaves them, which is
+    why the hash of the copy is printed against the hash of the repository every run.
 
 Usage:
     scripts/mutants.py            # the whole matrix
@@ -248,6 +254,15 @@ def main():
                                                 if after == repo_hash else "*** THE RUNNER WROTE INTO THE REPO ***"),
           flush=True)
     clean_created(before)
+    drop_scratch()
+
+
+def drop_scratch():
+    """Remove the runner's own scratch directories (only the two it names itself)."""
+    for path in (TREE, BAK):
+        if path.startswith("/tmp/trash-mutants-") and os.path.isdir(path):
+            shutil.rmtree(path, ignore_errors=True)
+            print("scratch removed: %s" % path, flush=True)
 
 
 main()

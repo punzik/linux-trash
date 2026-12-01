@@ -95,6 +95,15 @@ placeholders are carried ahead of time.
 
 ## Behaviour reference
 
+The basket directory `<filesystem-root>/.trash` is `1777` by requirement
+(FR-25: several users share one basket per filesystem, each with a private
+`<uid>/` directory inside). The mode is set explicitly on every run, so a
+basket narrowed by hand — `chmod 700 .trash` — is widened back to `1777` the
+next time `trash` touches that filesystem. Privacy does not live in that mode:
+it is `<uid>/` at `0700`, owned by the uid, and the ownership checks (FR-26)
+refuse a directory that is not yours.
+
+
 `work/coreutils` is a git-ignored clone of GNU coreutils used as the authority
 for `rm`'s exact behaviour. The clone used for the specification is
 
