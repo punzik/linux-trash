@@ -112,9 +112,10 @@ git clone https://github.com/coreutils/coreutils work/coreutils
 # HEAD used for the specification: f73b4c9e7202a5af082e2a44729db04df3e803b9
 ```
 
-Key files: `src/rm.c` (options, prompts, exit codes), `src/remove.c` (the actual
-removal logic, `-i`/`-I` semantics, error suppression) and
-`gl/lib/root-dev-ino.h` (the `--preserve-root` failsafe).
+Key files, in the clone (that clone is git-ignored, so these paths exist only where someone
+ran the command above): `work/coreutils/src/rm.c` (options, prompts, exit codes),
+`work/coreutils/src/remove.c` (the actual removal logic, `-i`/`-I` semantics, error
+suppression) and `work/coreutils/gl/lib/root-dev-ino.h` (the `--preserve-root` failsafe).
 
 ## Known deviations from `rm`
 
