@@ -57,9 +57,16 @@
   и номер версии — выше. Открытых вопросов этапа 2 в `docs/stage2.md` §4 не осталось.
 - **2a закрыта ревью и закоммичена** по явному разрешению пользователя (2026-12-01):
   коммит `stage 2a: full --help, a --version that names the license, strict option names`,
-  annotated-тег `stage-2a` на нём. HEAD — этот коммит; перед ним — книгалтерные коммиты
-  docrefs (`e16a4c4` и ниже) поверх закрытия этапа 1 (`2c80816`). Теги: `stage-0`,
-  `stage-1`, `stage-1a`…`stage-1d`, `stage-2a`.
+  annotated-тег `stage-2a` на нём; перед ним — книгалтерные коммиты docrefs (`e16a4c4` и
+  ниже) поверх закрытия этапа 1 (`2c80816`).
+- **2b закрыта ревью (PASS раунда 3) и закоммичена** по явному разрешению пользователя
+  (2026-12-02): `stage 2b: an AC-3 harness that compares the corpus through named §11
+  rules`, annotated-тег `stage-2b`; 7 файлов, +1364/−32, из них три новых тест-файла
+  `src/parity_test.go`, `src/parityrules_test.go`, `src/parityneg_test.go` — программа
+  (`src/*.go` без `_test.go`) в коммите не изменена. HEAD — книгалтерный коммит handoff
+  поверх него. Теги: `stage-0`, `stage-1`, `stage-1a`…`stage-1d`, `stage-2a`, `stage-2b`.
+  Проверка тега: `git clone --shared` + `git checkout stage-2b` → gofmt/vet чисто,
+  `go test -count=1` 10.064 с, корпус 111/7/0, hygiene чисто.
 - HEAD-история этапа 1: `b6fe277` (1a) → `cefe26b` (1b) → `27bc4c0` (1c1) → `755e2c5` (1c2)
   → `6ea69d8` (1c3) → `6464415` (1c4) → `1f646a3` (1d) → `2c80816` (закрытие) → … → `e16a4c4`.
 - HEAD — этот handoff (книгалтерный коммит поверх `2c80816`). Сам этап закрыт в `2c80816`
