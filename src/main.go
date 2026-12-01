@@ -1,11 +1,14 @@
 // Command trash is an rm-compatible tool that moves files into a per-filesystem
-// trash directory instead of unlinking them.
+// trash directory instead of unlinking them: an operand is classified by lstat,
+// checked (filesystem root, pseudo-filesystems, baskets, mounted subtrees) and moved
+// by one renameat2(RENAME_NOREPLACE) into <fs-root>/.trash/<uid>/, with the original
+// path recorded in that directory's index.jsonl. Nothing is deleted except by
+// --purge and --fsck --compact, which later stages add.
 //
-// The specification is docs/requirements.md (Approved). Stage 0 of §15 delivers
-// the project skeleton, the rm behaviour corpus harness (scripts/baseline.sh),
-// name quoting (FR-10) and the option combination rules (FR-2a..FR-2c). The
-// removal engine itself lands in stage 1, so no operand is ever touched by a
-// half-implemented path (FR-30, NFR-4).
+// The specification is docs/requirements.md (Approved): requirements FR-*, NFR-*,
+// acceptance criteria AC-*, deviations from rm in §11. An option whose behaviour this
+// build does not have is refused with an explicit error rather than accepted and
+// ignored (FR-30, NFR-4), and --help names the ones that are not built yet.
 package main
 
 import (

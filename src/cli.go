@@ -275,6 +275,19 @@ func checkOptionConflicts(o *options) error {
 	return nil
 }
 
+// specialOption reports the informational options that end option parsing where they
+// appear (corpus: f-then-version, help-then-bogus): they print and exit 0, they never
+// reach an operation, and so they are neither in the list of options this build acts
+// on nor refused by it. parseArgs and the --help note both read this, so the two
+// cannot disagree about which options those two are.
+func specialOption(id string) bool {
+	switch id {
+	case "--help", "--version":
+		return true
+	}
+	return false
+}
+
 // stage1Options lists the options whose behaviour this build acts on. Everything else
 // that parses is recorded and then reported as not implemented: the rule that decides
 // it is the same one the removal path follows (FR-30, NFR-4), because an option that is
@@ -332,12 +345,12 @@ func parseArgs(argv []string) (*options, error) {
 				// "=value" part (corpus: force-with-arg).
 				return nil, newUsageError("option '--%s' doesn't allow an argument", spec.long)
 			}
-			switch spec.id {
-			case "--help":
-				o.special = specialHelp
-				return o, nil
-			case "--version":
-				o.special = specialVersion
+			if specialOption(spec.id) {
+				if spec.id == "--help" {
+					o.special = specialHelp
+				} else {
+					o.special = specialVersion
+				}
 				return o, nil
 			}
 			o.mark(spec.id)

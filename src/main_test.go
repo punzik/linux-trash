@@ -37,10 +37,10 @@ func TestVersionAndHelp(t *testing.T) {
 		if code != exitOK {
 			t.Errorf("exit = %d, want %d", code, exitOK)
 		}
-		want := "Usage: trash [OPTION]... [FILE]...\n" +
-			"Move the FILE(s) to .trash instead of unlinking them.\n"
-		if out != want {
-			t.Errorf("stdout = %q, want the usage block %q", out, want)
+		// What the help text says is help_test.go's business; this test owns the two
+		// things FR-6 and AC-26 ask of the entry point: the channel and the code.
+		if first, _, _ := strings.Cut(out, "\n"); first != "Usage: trash [OPTION]... [FILE]..." {
+			t.Errorf("stdout starts with %q, want the usage line", first)
 		}
 		if errOut != "" {
 			t.Errorf("stderr = %q, want empty", errOut)

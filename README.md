@@ -16,12 +16,17 @@ Approved): requirements `FR-*`, non-functional `NFR-*`, acceptance criteria
 
 ## Status
 
-Stage 0 of §15 is done: project skeleton, the `rm` behaviour corpus and its
-harness, name quoting (FR-10) and the option combination rules (FR-2a..FR-2c).
+Stage 2 of §15 is in progress. Stage 1 landed the removal engine: an operand is
+classified by `lstat`, checked (filesystem root, pseudo-filesystems, baskets,
+mounted subtrees), and moved into `<fs-root>/.trash/<uid>/` by one
+`renameat2(RENAME_NOREPLACE)` with a journal record around it. `-f -i -r -R -d -v
+--`, `--one-file-system`, `--allow-mounted-subtrees` and `--fail-fast` work.
 
-**The binary deliberately refuses to move anything yet.** No operation mode is
-registered, so every operand is reported as `not implemented at stage 0` and
-nothing on disk is touched (FR-30, NFR-4). Stage 1 lands the removal engine.
+Options whose behaviour this build does not have yet are **refused, not ignored**:
+`-I`, `--interactive`, `--preserve-root`, `--no-preserve-root`, `--dry-run` and the
+basket modes answer `not implemented at this build stage` (FR-30, NFR-4). `--help`
+documents all of them and names the ones that are not built yet, because an option
+that is accepted and then ignored changes what the user believes the run did.
 
 Development stages are gated by an independent subagent review, see
 [AGENTS.md](AGENTS.md); results are recorded in `docs/reviews.md`.
@@ -73,25 +78,39 @@ the variable is a test hook, not a feature.
 
 ```
 src/                 package main, flat by design (NFR-9)
-  main.go            entry point and mode dispatch
-  cli.go             option table, combination rules, stage 0 argument parsing
+  main.go            entry point, mode dispatch, the TRASH_MOUNTINFO hook of §6
+  cli.go             option table, combination rules, argument parsing
+  version.go         --version and --help (the help text is derived from the parser)
   messages.go        diagnostics, exit codes, error kinds
   quoting.go         GNU shell-escape quoting of names (FR-10)
-  version.go         --version, minimal --help
-  trashdir.go        trash directory name and modes (FR-25)
-  index.go           metadata record schema (FR-41)
+  hyphen.go          the `-foo` hint after a parse error (FR-7)
+  checks.go          what may be moved at all: root, pseudo-fs, basket, mounts
+  fstype.go          filesystem classification (FR-22)
+  mountinfo.go       the mount table: filesystem root (FR-20), mounted subtrees (FR-29)
+  naming.go          entry names inside the basket (FR-31)
+  move.go            the move: checks, name choice, renameat2(RENAME_NOREPLACE)
+  prompt.go          the questions of -i and -I (FR-12, FR-13)
+  refusal.go         which errno means what, per call site (FR-8, X-13)
+  trashdir.go        the trash directory and its safety checks (FR-25..FR-28)
+  index.go           the metadata journal (FR-40..FR-44)
+  sys_linux.go       the raw syscalls, under the AC-24 guard
+  sysnum_*.go        syscall numbers, one file per architecture
   *_test.go          tests, including the corpus loader and the deletion guard
 scripts/baseline.sh  records the behaviour of rm
 scripts/mutants.py   mutation runner: copies the tree to /tmp, mutates the copy, reports
                      which tests catch each mutant (never writes into the repository)
+scripts/docrefs.py   checks that documents cite only code, paths and commits the
+                     repository has
 testdata/rm-baseline the recorded reference behaviour (AC-3, FR-10)
 docs/requirements.md specification
+docs/stage2.md       stage 2 breakdown, measurements, substage reports
 work/                local clone of coreutils, used as the behaviour reference
 ```
 
-Further files appear with the stage that implements them (fsroot.go, naming.go,
-move.go, list.go, restore.go, purge.go, fsck.go, init.go), so no empty
-placeholders are carried ahead of time.
+Files appear with the stage that implements them (list.go, restore.go, purge.go,
+fsck.go and init.go are still to come), so no empty placeholders are carried ahead of
+time. Where a plan and the code disagree, the code is what is true: `docs/stage2.md`
+describes the tree as it is and marks the rest as a plan.
 
 ## Behaviour reference
 
@@ -123,4 +142,12 @@ See §11 of the specification. The short version: `trash` renames instead of
 deleting, so `-v` prints one line per operand, `--one-file-system` refuses the
 operand instead of skipping part of a tree, a subtree containing a mount point
 is refused unless `--allow-mounted-subtrees`, `--no-preserve-root` is accepted
-but has no effect, and quoting always uses C-locale byte semantics.
+but has no effect, quoting always uses C-locale byte semantics, and long options
+are not abbreviated — `trash` wants the whole name, while `rm` takes any unambiguous
+prefix (`--recur`, `--verbos`), a rule that cannot hold once the extension options
+are there (X-25).
+
+## License
+
+GPL-3.0-or-later, see [LICENSE](LICENSE). `--version` prints the notice; the
+correspondence between the two is a test, not a hope.
