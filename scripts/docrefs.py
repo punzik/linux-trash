@@ -28,11 +28,11 @@ is reported. Nothing here is "probably fine".
               without backticks;
   commits     a hex token must be a prefix of a full hash known to `git log --all`. The
               abbreviation is not enough: a document may use 8 characters of a commit whose
-              abbreviation is 7. A token on a line that names a digest (`sha256`, `md5`,
-              `digest`, `дайджест` — with a word boundary, so `unshare` is not a digest word)
-              is treated as data and NOT checked: golden digest values are quoted in the
-              journal and are not commits. Those tokens are counted separately in the summary
-              ("taken as digests") so the number is visible instead of silently resolved;
+              abbreviation is 7. There is no exception: a golden digest value quoted in prose
+              is written without backticks, because "a line that mentions a digest" is exactly
+              the rule that let a fabricated commit hash survive two rounds of review of this
+              file — first through `hash` and `sum` in prose, then through `sha` inside
+              `unshare`. Data is not cited in backticks;
   spec ids    must be defined in docs/requirements.md, at a word boundary — so `AC-1` does
               not pass because `AC-13` exists, and an identifier invented in a review report
               does not pass because that report mentions it;
@@ -69,16 +69,27 @@ Reach, stated because a tripwire that overstates itself is worse than a narrow o
     in an amended-away commit becomes a FAIL that accuses the document of inventing it. That is
     the right outcome (the name is not in this repository's history) but the wrong accusation,
     and nothing here can tell the two apart;
-  * a file referenced by bare basename — `main.go`, `cli_test.go` — is not a path to this tool,
-    and 140 citations in these documents are written that way. Renaming a file is invisible to
-    the check unless the document spells the directory; cite as `src/main.go` when you mean it;
+  * a file referenced by bare basename — `main.go`, `cli_test.go` — is not a path to this tool.
+    Many citations in these documents are written that way, and renaming a file is invisible to
+    the check until the document spells the directory; cite `src/main.go` when you mean it.
+    The shape is deliberately not widened to bare `*.go`: the documents also use bare names for
+    things that do not exist (`x_test.go`, an invented example) and for files a later stage will
+    add (`purge.go`), and a check that reddens on fiction trains its author to drop backticks,
+    which is the one input this tool cannot see;
+  * a test declaration is text, not a parsed declaration. Today's tree says the same thing as
+    `go test -list '.*'` — 238 names both ways, checked in review — but the mechanism is a
+    pattern: in the working tree it is `func TestXxx(` at the start of a line, so a line inside
+    a raw-string fixture that only imitates a declaration counts as one; in history it is the
+    looser substring `func TestXxx(` anywhere in a line, so a name that survives only inside a
+    comment in some commit buys a note. `go test -list` would be exact and would put a toolchain
+    dependency into a docs gate; if this ever bites, that is the fix, not a second matcher.
   * a bare name written without backticks is prose by definition. The journal uses that for
     names that never existed; it also leaves 14 real citations to existing tests unchecked, and
     nothing distinguishes "explained in the erratum" from "forgotten".
 
 Exit code: 0 clean (notes allowed, and they are printed), 1 unresolved citations, 2 the
-check could not run (no git, no commits, shallow repository, unreadable document).
-A question it cannot answer never exits 0.
+check could not run (no git, no commits, shallow repository, unreadable document), 64 wrong
+invocation. A question it cannot answer never exits 0.
 
 Usage:
     scripts/docrefs.py            # the whole check
@@ -91,8 +102,10 @@ import signal
 import subprocess
 import sys
 
-# `docrefs.py | head` must not end in a Python traceback about a closed stdout.
-signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+# `docrefs.py | head` must not end in a Python traceback about a closed stdout. Where the
+# platform has no SIGPIPE, nothing to do: the pipe error is then an ordinary write failure.
+if hasattr(signal, "SIGPIPE"):
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
 
 REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 
@@ -105,12 +118,6 @@ SHAPES = [
     ("commit", re.compile(r"^[0-9a-f]{7,12}$")),
     ("specid", re.compile(r"^(?:FR|NFR|AC|X|D|A|Q)-\d+$")),
 ]
-# Words that make a hex token a digest rather than a commit. The lookbehind and the mandatory
-# digits are the whole point: without them `sha` matches inside `share`, `shared` and
-# `unshare`, and every hex token on such a line is waved through — which is how a fabricated
-# commit hash survived two rounds of review of this very file. `hash` and `sum` are
-# deliberately absent: they occur in prose.
-DIGEST_WORD = re.compile(r"(?<![A-Za-z])(?:sha[-_]?[0-9]+|md5|digest|дайджест)", re.I)
 TEST_DECL = re.compile(r"^func (Test[A-Za-z0-9_]*)\(", re.M)
 
 
@@ -216,9 +223,14 @@ def declared_in_history(name, shas):
 def main():
     args = sys.argv[1:]
     verbose = "-v" in args
-    if [a for a in args if a != "-v"]:
+    if "-h" in args or "--help" in args:
+        print(__doc__)
+        return 0
+    if [a for a in args if a not in ("-v", "-h", "--help")]:
+        # exit 2 is reserved for "the check could not run", so a wrong invocation must not
+        # borrow it: a caller that reads 2 as "docrefs broke" would be lied to.
         print("usage: scripts/docrefs.py [-v]", file=sys.stderr)
-        return 2
+        return 64
     try:
         docs = documents()
         wt_tests = worktree_tests()
@@ -232,7 +244,7 @@ def main():
         return 2
 
     history_cache = {}
-    ok, notes, fails, digests, checked = 0, [], [], 0, 0
+    ok, notes, fails, checked = 0, [], [], 0
     try:
         for path in docs:
             doc = os.path.relpath(path, REPO)
@@ -243,6 +255,7 @@ def main():
                         continue
                     checked += 1
                     where = "%s:%d" % (doc, lineno)
+                    verdict = ""
 
                     if kind == "test":
                         if tok in wt_tests:
@@ -267,10 +280,7 @@ def main():
                         else:
                             verdict = "ok"
                     elif kind == "commit":
-                        if DIGEST_WORD.search(line):
-                            digests += 1
-                            verdict = "digest"
-                        elif any(h.startswith(tok) for h in shas):
+                        if any(h.startswith(tok) for h in shas):
                             verdict = "ok"
                         else:
                             verdict = ("FAIL `%s` is not a prefix of any commit "
@@ -286,9 +296,6 @@ def main():
                         ok += 1
                         if verbose:
                             print("ok    %-22s %s" % (doc, tok))
-                    elif verdict == "digest":
-                        if verbose:
-                            print("digest %-19s %s (%s)" % (doc, tok, line.strip()[:40]))
                     elif verdict.startswith("note"):
                         notes.append("%s: %s" % (where, verdict[5:].strip()))
                     else:
@@ -297,9 +304,9 @@ def main():
         print("docrefs: CANNOT RUN — %s" % e, file=sys.stderr)
         return 2
 
-    print("docrefs: %d documents, %d references — %d resolved, %d taken as digests, "
-          "%d note, %d FAIL (history: %d commits, shallow: %s)"
-          % (len(docs), checked, ok, digests, len(notes), len(fails), len(shas), shallow))
+    print("docrefs: %d documents, %d references — %d resolved, %d note, %d FAIL "
+          "(history: %d commits, shallow: %s)"
+          % (len(docs), checked, ok, len(notes), len(fails), len(shas), shallow))
     for n in notes:
         print("note %s" % n)
     for f in fails:
