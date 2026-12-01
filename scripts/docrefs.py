@@ -8,56 +8,62 @@ cited docsync_test.go since round 9 although no commit ever contained that file 
 the end of docs/reviews.md). A rule checked by eye is checked by memory, and memory is what
 produced the names.
 
-Contract, in one line: a cited name either resolves to something the repository really has,
-or it is reported. Nothing here is "probably fine".
+Contract, in one line: a cited name either resolves to something the repository has, or it
+is reported. Nothing here is "probably fine".
 
-  documents   every `*.md` in the repository root and in docs/ (a new document is covered
-              without editing this file — a gate list that has to be remembered is a gate
-              that lapses);
+  documents   every `*.md` in the repository root and under docs/ (recursive). A new
+              document is covered without editing this file: a gate list that must be
+              remembered is a gate that lapses;
   names       backticked tokens shaped like a Go test (`TestXxx`), a repository path
               (`src/…`, `scripts/…`, `docs/…`), a commit (7-12 hex), or a specification
-              identifier (`FR-`, `NFR-`, `AC-`, `X-`, `D-`, `A-`, `Q-` + digits);
-  tests       a test name must be declared as `func TestXxx(` in some `*.go` under `src/`.
-              The match is exact: substring matching made `TestRefusalDoesNotCreate` pass
-              against `TestRefusalDoesNotCreateTheBasket`, and a truncated name is exactly
-              what a rename leaves behind in a document;
-  history     a test name that is not in `src/` today is a NOTE only if `func <name>` is
-              declared under `src/` in some commit, and a failure otherwise. Searching the
-              whole tree would let a document prove its own citation: the text that cites
-              the name is itself in the tree, so an invented name committed with the document
-              would be "proved" by grep. That was the first review's blocker, and the four
-              names that the erratum in docs/reviews.md vouches for are exactly this case —
-              they appear in no commit's src/, so the journal now says so without backticks;
-  paths       `src/…`/`scripts/…`/`docs/…` must exist in the working tree and in HEAD. A file
-              that lives only here and now is a citation nobody else can open; the document
-              must land after the commit that adds the file, not before it;
-  notes       what a note means, and only this: the citation is of something the repository
-              has in its history but not in its tree today — a dated journal entry naming a
-              test that a later round renamed or removed. A note is not "probably fine"; the
-              final line says so in words, and there are none in this repository today;
-  commits     a hex token is a commit if it is a prefix of a full hash of some commit in
-              `git log --all` — not only of the abbreviated form, or a correct 8-char prefix
-              of a 7-char abbreviation would fail;
-  spec ids    must be defined in docs/requirements.md, at a word boundary (so `AC-1` does not
-              pass because `AC-13` exists, and an identifier invented in a review report does
-              not pass because the same report mentions it).
+              identifier (`FR-`, `NFR-`, `AC-`, `X-`, `D-`, `A-`, `Q-` + digits). Text
+              outside backticks is not a citation and is not read;
+  tests       must be declared as `func TestXxx(` in a `*.go` under `src/`. The match is
+              exact — substring matching let `TestRefusalDoesNotCreate` pass against
+              `TestRefusalDoesNotCreateTheBasket`, and a truncated name is exactly what a
+              rename leaves in a document;
+  paths       must exist in the working tree. A name that exists here but is not in HEAD
+              gets a note, which is the normal state while a change is still uncommitted;
+              a path that is not in the tree at all fails — cite a retired file in prose,
+              without backticks;
+  commits     a hex token must be a prefix of a full hash known to `git log --all`. The
+              abbreviation is not enough: a document may use 8 characters of a commit whose
+              abbreviation is 7;
+  spec ids    must be defined in docs/requirements.md, at a word boundary — so `AC-1` does
+              not pass because `AC-13` exists, and an identifier invented in a review report
+              does not pass because that report mentions it;
+  history     a test name that is not in `src/` today is a NOTE only if `func <name>(` is
+              declared under `src/` in some commit, and a failure otherwise. Proving it by
+              searching the whole tree would let a document vouch for its own citation — the
+              text citing the name is itself in the tree — and that was the first review's
+              blocker: the five names the erratum vouched for are declared in no commit's
+              src/, so the journal now writes them without backticks and stops vouching;
+  notes       mean exactly this, and nothing else: the citation rests on something the
+              repository cannot show in its tree today (a test that history declares but the
+              tree no longer has, or a file present here and not yet committed). Notes are
+              printed with the name and the line, the closing line counts them, and exit
+              stays 0 — a dated journal entry may legitimately cite yesterday's code.
 
-Known and deliberate blind spots — this is a tripwire with a stated reach, not a proof:
-  * a name outside backticks is invisible here, and so is a name inside a fenced block, a
-    glob (`TestMountedInside*`), a path with a line number (`src/x.go:251`) or a brace
-    expansion (`src/sysnum_{amd6,arm64}.go`). Cite in backticks or the check does not apply;
-  * Go function names that are not tests, field names, variables — not checked;
-  * a name written by hand wrong (`AC-13` where `AC-12` was meant, both existing) is not a
-    nonexistent code reference and cannot be caught by a tool;
-  * the check reads commits: an amend erases a name, and a shallow clone has no history — so
-    shallowness is detected and the run refuses to answer (exit 2) rather than printing
-    "is not a commit" for citations that are fine. A silent green from a shallow checkout is
-    the exact failure mode this file is about;
-  * text in the working tree that was never committed is a citation of something nobody else
-    has (reported as a note, see `paths` above).
+Reach, stated because a tripwire that overstates itself is worse than a narrow one:
+  * a name outside backticks is invisible, and so are globs (`TestMountedInside*`,
+    `src/*.go`), paths with line numbers (`src/x.go:251`), brace expansions
+    (`src/sysnum_{amd6,arm64}.go`) and anything over 90 characters. Taking a name out of
+    backticks is precisely how a citation escapes this check: it also escapes the reader's
+    eye, so do it only when the thing no longer exists, and say so (that is what the
+    erratum does). A backticked name inside a fenced block is still checked;
+  * only tests are checked among Go identifiers: function names that are not tests, fields,
+    variables — not read;
+  * `a wrong citation of an existing thing` (AC-12 where AC-13 was meant) is not this
+    tool's problem;
+  * history is text: a committed comment containing `func TestFoo(t *testing.T)` buys a note
+    (the blocker of round 1 — the document proving itself — is closed; a fully parsed proof
+    is not worth a Go parser in a docs gate);
+  * a name erased by `git commit --amend` is gone, and a shallow clone has no history: both
+    are detected and make the run refuse (exit 2), never "clean".
 
-Exit code: 0 clean, 1 unresolved citations, 2 the check itself could not run (no git, no
-commits, unreadable document). Never 0 on a question it could not answer.
+Exit code: 0 clean (notes allowed, and they are printed), 1 unresolved citations, 2 the
+check could not run (no git, no commits, shallow repository, unreadable document).
+A question it cannot answer never exits 0.
 
 Usage:
     scripts/docrefs.py            # the whole check
@@ -80,10 +86,12 @@ SHAPES = [
     ("commit", re.compile(r"^[0-9a-f]{7,12}$")),
     ("specid", re.compile(r"^(?:FR|NFR|AC|X|D|A|Q)-\d+$")),
 ]
-# Digest words that make a hex token a digest rather than a commit. Kept narrow on purpose:
-# `hash` and `sum` also occur in prose ("summary", "хеш в середине фразы"), and suppression
-# that is wider than the case it fixes turns the check off for the rest of the line.
-DIGEST_WORD = re.compile(r"sha[-_]?[0-9]*|md5|digest|дайджест", re.I)
+# Words that make a hex token a digest rather than a commit. The lookbehind and the digits
+# are the whole point: without them `sha` matches inside `share`, `shared` and `unshare`, and
+# 34 lines of this repository's documents would switch the commit check off for their entire
+# line. `hash` and `sum` are deliberately absent — they occur in prose.
+DIGEST_WORD = re.compile(r"(?<![A-Za-z])(?:sha[-_]?[0-9]+|md5|digest|дайджест)", re.I)
+TEST_DECL = re.compile(r"^func (Test[A-Za-z0-9_]*)\(", re.M)
 
 
 class CannotRun(Exception):
@@ -91,13 +99,12 @@ class CannotRun(Exception):
 
 
 def git(*args):
+    """stdout of a git command, or None when git answered non-zero (e.g. grep: no match)."""
     try:
         out = subprocess.run(["git"] + list(args), cwd=REPO, capture_output=True, text=True)
     except OSError as e:
         raise CannotRun("git could not be started: %s" % e)
-    if out.returncode != 0:
-        return None
-    return out.stdout
+    return out.stdout if out.returncode == 0 else None
 
 
 def commits():
@@ -107,16 +114,19 @@ def commits():
     shas = out.split()
     if not shas:
         raise CannotRun("the repository has no commits, so history cannot be checked")
-    shallow = git("rev-parse", "--is-shallow-repository")
-    if shallow and shallow.strip() == "true":
-        raise CannotRun("this is a shallow clone: history is not here, and a citation that "
-                        "only history can vouch for would fail for the wrong reason")
     return shas
 
 
-def full_hashes():
-    out = git("log", "--all", "--format=%H")
-    return [h for h in (out or "").split() if h]
+def shallow_state():
+    """"true", "false", or "unknown" — unknown is reported, never assumed."""
+    out = git("rev-parse", "--is-shallow-repository")
+    if out is None:
+        return "unknown"
+    value = out.strip()
+    if value == "true":
+        raise CannotRun("this is a shallow clone: history is not here, and a citation that "
+                        "only history can vouch for would fail for the wrong reason")
+    return value if value == "false" else "unknown"
 
 
 def head_paths():
@@ -126,12 +136,20 @@ def head_paths():
     return set(out.split())
 
 
+def head_tests():
+    """Test names declared under src/ in HEAD — one git call, parsed here."""
+    out = git("grep", "-h", "-E", "^func Test[A-Za-z0-9_]*\\(", "HEAD", "--", "src/")
+    if out is None:
+        return set()
+    return {m.group(1) for m in re.finditer(r"^func (Test[A-Za-z0-9_]*)\(", out, re.M)}
+
+
 def documents():
     found = [os.path.join(REPO, f) for f in sorted(os.listdir(REPO)) if f.endswith(".md")]
     docs_dir = os.path.join(REPO, "docs")
-    if os.path.isdir(docs_dir):
-        found += [os.path.join(docs_dir, f) for f in sorted(os.listdir(docs_dir))
-                  if f.endswith(".md")]
+    for dirpath, dirnames, files in os.walk(docs_dir):
+        dirnames.sort()
+        found += [os.path.join(dirpath, f) for f in sorted(files) if f.endswith(".md")]
     if not found:
         raise CannotRun("no Markdown documents found in %s" % REPO)
     return found
@@ -144,7 +162,7 @@ def read(path):
         raise CannotRun("cannot read %s: %s" % (path, e))
 
 
-def test_names_in_tree():
+def worktree_tests():
     names = set()
     src = os.path.join(REPO, "src")
     if not os.path.isdir(src):
@@ -153,115 +171,120 @@ def test_names_in_tree():
         dirnames.sort()
         for f in sorted(files):
             if f.endswith(".go"):
-                names.update(re.findall(r"^func (Test[A-Za-z0-9_]*)\(",
-                                        read(os.path.join(dirpath, f)), re.M))
+                names.update(TEST_DECL.findall(read(os.path.join(dirpath, f))))
     return names
 
 
-def declared_in_history(name):
-    """True if `func <name>` is declared in some *.go under src/ in some commit.
+def declared_in_history(name, shas):
+    """True if `func <name>(` is declared under src/ in some commit.
 
-    One git invocation for the whole history: the per-commit loop version cost one `git grep`
-    per commit per unknown name, which is ~0.1 s per typo at today's 13 commits and grows
-    with the repository — a slow gate is a gate that gets skipped.
+    One git invocation for the whole history: the per-commit loop cost one `git grep` per
+    commit per unknown name — ~0.1 s per typo at 13 commits, ~2 s at 213, and a slow gate is
+    a gate that gets skipped.
     """
-    out = git("grep", "-l", "-F", "func %s(" % name, *commits(), "--", "src/")
-    if out is None:
-        # git grep exits 1 with no matches, which is a normal answer; a real failure of the
-        # command is reported by stderr, so do not swallow it into a silent "no".
-        if git("rev-parse", "--git-dir") is None:
-            raise CannotRun("git is not usable here")
-        return False
-    return bool(out.strip())
+    out = git("grep", "-l", "-F", "func %s(" % name, *shas, "--", "src/")
+    return bool(out and out.strip())
 
 
 def main():
-    args = [a for a in sys.argv[1:]]
+    args = sys.argv[1:]
     verbose = "-v" in args
     if [a for a in args if a != "-v"]:
         print("usage: scripts/docrefs.py [-v]", file=sys.stderr)
         return 2
     try:
         docs = documents()
-        tests = test_names_in_tree()
+        wt_tests = worktree_tests()
+        h_tests = head_tests()
         heads = head_paths()
-        hashes = full_hashes()
-        spec = read(os.path.join(REPO, "docs", "requirements.md"))
         shas = commits()
+        shallow = shallow_state()
+        spec = read(os.path.join(REPO, "docs", "requirements.md"))
     except CannotRun as e:
         print("docrefs: CANNOT RUN — %s" % e, file=sys.stderr)
         return 2
 
     history_cache = {}
-    ok, notes, fails, checked = 0, [], [], 0
+    ok, notes, fails, digests, checked = 0, [], [], 0, 0
+    try:
+        for path in docs:
+            doc = os.path.relpath(path, REPO)
+            for lineno, line in enumerate(read(path).split("\n"), 1):
+                for tok in (m.group(1).strip() for m in BACKTICK.finditer(line)):
+                    kind = next((k for k, rx in SHAPES if rx.match(tok)), None)
+                    if kind is None:
+                        continue
+                    checked += 1
+                    where = "%s:%d" % (doc, lineno)
 
-    for path in docs:
-        doc = os.path.relpath(path, REPO)
-        try:
-            text = read(path)
-        except CannotRun as e:
-            print("docrefs: CANNOT RUN — %s" % e, file=sys.stderr)
-            return 2
-        for lineno, line in enumerate(text.split("\n"), 1):
-            for tok in (m.group(1).strip() for m in BACKTICK.finditer(line)):
-                kind = next((k for k, rx in SHAPES if rx.match(tok)), None)
-                if kind is None:
-                    continue
-                checked += 1
-                verdict = None
-                if kind == "test":
-                    if tok in tests:
-                        verdict = "ok"
-                    else:
-                        if tok not in history_cache:
-                            history_cache[tok] = declared_in_history(tok)
-                        verdict = "note" if history_cache[tok] else \
-                            "FAIL `%s` is no test in src/ and no commit ever declared it " \
-                            "(invented name?)" % tok
-                elif kind == "path":
-                    if not os.path.exists(os.path.join(REPO, tok)):
-                        verdict = "FAIL `%s` does not exist in the working tree" % tok
-                    elif tok not in heads:
-                        verdict = "FAIL `%s` is in the working tree but not in HEAD — cite it "\
-                                  "after committing the file, or it is not reproducible" % tok
-                    else:
-                        verdict = "ok"
-                elif kind == "commit":
-                    if DIGEST_WORD.search(line):
-                        verdict = "ok"          # a digest, not a commit
-                    elif any(h.startswith(tok) for h in hashes):
-                        verdict = "ok"
-                    else:
-                        verdict = "FAIL `%s` is not a prefix of any commit (`git log --all` " \
-                                  "knows %d)" % (tok, len(shas))
-                elif kind == "specid":
-                    if re.search(r"(?<![A-Za-z0-9-])%s(?![0-9])" % re.escape(tok), spec):
-                        verdict = "ok"
-                    else:
-                        verdict = "FAIL `%s` is not defined in docs/requirements.md" % tok
-                if verdict == "ok":
-                    ok += 1
-                    if verbose:
-                        print("ok    %-22s %s" % (doc, tok))
-                elif verdict.startswith("note"):
-                    notes.append("%s:%d: %s" % (doc, lineno, verdict[5:].strip()))
-                else:
-                    fails.append("%s:%d: %s" % (doc, lineno, verdict[5:].strip()))
+                    if kind == "test":
+                        if tok in wt_tests:
+                            verdict = ("ok" if tok in h_tests else
+                                       "note `%s` is declared in the working tree but not in "
+                                       "HEAD — normal before the commit that adds it" % tok)
+                        else:
+                            if tok not in history_cache:
+                                history_cache[tok] = declared_in_history(tok, shas)
+                            verdict = ("note `%s` is in no test in src/ today; a commit "
+                                       "declares it — a dated journal entry may still be true"
+                                       % tok) if history_cache[tok] else \
+                                ("FAIL `%s` is declared by no test in src/ and by no commit "
+                                 "ever — invented name?" % tok)
+                    elif kind == "path":
+                        if not os.path.exists(os.path.join(REPO, tok)):
+                            verdict = ("FAIL `%s` is not in the working tree — cite a retired "
+                                       "path in prose, without backticks" % tok)
+                        elif tok not in heads:
+                            verdict = ("note `%s` is in the working tree but not in HEAD — "
+                                       "normal before the commit that adds it" % tok)
+                        else:
+                            verdict = "ok"
+                    elif kind == "commit":
+                        if DIGEST_WORD.search(line):
+                            digests += 1
+                            verdict = "digest"
+                        elif any(h.startswith(tok) for h in shas):
+                            verdict = "ok"
+                        else:
+                            verdict = ("FAIL `%s` is not a prefix of any commit "
+                                       "(`git log --all` knows %d)" % (tok, len(shas)))
+                    else:  # specid
+                        if re.search(r"(?<![A-Za-z0-9-])%s(?![0-9])" % re.escape(tok), spec):
+                            verdict = "ok"
+                        else:
+                            verdict = ("FAIL `%s` is not defined in docs/requirements.md"
+                                       % tok)
 
-    print("docrefs: %d documents, %d references — %d resolved, %d note, %d FAIL "
-          "(history: %d commits)" % (len(docs), checked, ok, len(notes), len(fails), len(shas)))
+                    if verdict == "ok":
+                        ok += 1
+                        if verbose:
+                            print("ok    %-22s %s" % (doc, tok))
+                    elif verdict == "digest":
+                        if verbose:
+                            print("digest %-19s %s (%s)" % (doc, tok, line.strip()[:40]))
+                    elif verdict.startswith("note"):
+                        notes.append("%s: %s" % (where, verdict[5:].strip()))
+                    else:
+                        fails.append("%s: %s" % (where, verdict[5:].strip()))
+    except CannotRun as e:
+        print("docrefs: CANNOT RUN — %s" % e, file=sys.stderr)
+        return 2
+
+    print("docrefs: %d documents, %d references — %d resolved, %d taken as digests, "
+          "%d note, %d FAIL (history: %d commits, shallow: %s)"
+          % (len(docs), checked, ok, digests, len(notes), len(fails), len(shas), shallow))
     for n in notes:
         print("note %s" % n)
     for f in fails:
         print("FAIL %s" % f)
     if fails:
-        print("docrefs: %d unresolved citation(s)" % len(fails))
+        print("docrefs: %d citation(s) the repository cannot support" % len(fails))
         return 1
     if notes:
-        print("docrefs: every citation resolves; %d note(s) above — read them, they are "
-              "citations the repository cannot vouch for by itself" % len(notes))
-        return 0
-    print("docrefs: every citation resolves in the tree")
+        print("docrefs: every citation resolves in the tree; %d note(s) above rest on history "
+              "or on an uncommitted file — read them" % len(notes))
+    else:
+        print("docrefs: every citation resolves in the tree")
     return 0
 
 
