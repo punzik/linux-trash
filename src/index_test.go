@@ -274,7 +274,7 @@ func TestIndexLastRecordWinsAndUnknownFieldsAreIgnored(t *testing.T) {
 	}
 }
 
-// TestIndexSkipsMalformedLines is FR-44: one坏 line costs one record, the message
+// TestIndexSkipsMalformedLines is FR-44: one bad line costs one record, the message
 // names the line number, and the rest of the file is still read.
 func TestIndexSkipsMalformedLines(t *testing.T) {
 	root := t.TempDir()

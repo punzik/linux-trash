@@ -194,3 +194,70 @@ func writeOctal(b *strings.Builder, c byte) {
 	b.WriteByte(digits[(c>>3)&7])
 	b.WriteByte(digits[c&7])
 }
+
+// quoteShellCommand renders a name so that it can be pasted into a shell command,
+// the style GNU coreutils calls "shell" (sh-quote.c: shell_quote_alloc) and uses
+// where it prints a command rather than a file name — one of those places is the
+// leading-hyphen hint of FR-7, `Try 'rm ./-foo' to remove the file '-foo'.`
+//
+// It is not quoteName. That one is the "shell-always-already-quoted" style
+// (quotearg), which every diagnostic in this program uses and which puts every
+// name in quotes; the command style leaves a name alone when the shell would
+// accept it unchanged, so the suggestion reads as `./-foo` and not `'./-foo'`.
+//
+// The rules, measured against rm 9.11 (a per-byte probe over `-a<char>b`, plus
+// `-d/f` for the separator that cannot appear inside a file name):
+//
+//  1. an empty name renders as ”;
+//  2. a name whose every byte is alphanumeric or one of "#%+,-./:@]{}~" needs no
+//     quoting and is returned as it stands. That set is not the one behind
+//     quoteName's diagnostics: `=` is quoted here, and `{ } ] # ~` are not;
+//  3. a name containing a single quote and nothing outside the set that
+//     doubleQuoteSafe describes is wrapped in double quotes — the same predicate
+//     quoteName uses for its double-quoted form;
+//  4. anything else goes into single quotes, with every internal ' written as
+//     '\”.
+//
+// Two differences from rm remain, and both are recorded as X-22 in §11: a name
+// with non-printable bytes is kept as it is here while rm rewrites it with
+// $'...', and rule 3 does not always pick the form rm picks (a name mixing '
+// with a `=`). Neither changes *what the suggestion
+// names* — and that is the property that matters, held in place by
+// TestLeadingHyphenHintSuggestionNamesTheFile over names built from control
+// bytes and shell specials.
+func quoteShellCommand(name string) string {
+	if name == "" {
+		return "''"
+	}
+	safe := true
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		switch {
+		case c >= '0' && c <= '9', c >= 'A' && c <= 'Z', c >= 'a' && c <= 'z':
+		case strings.IndexByte("#%+,-./:@]{}~", c) >= 0:
+		default:
+			safe = false
+		}
+	}
+	if safe {
+		return name
+	}
+	// The double-quoted form is available exactly where quoteName would also
+	// pick it — the same predicate, measured the same way. Which is the
+	// convenient result: one rule for "can this name live inside double quotes",
+	// not two that can drift apart.
+	if strings.ContainsRune(name, '\'') && doubleQuoteSafe(name) {
+		return `"` + name + `"`
+	}
+	var b strings.Builder
+	b.WriteByte('\'')
+	for i := 0; i < len(name); i++ {
+		if name[i] == '\'' {
+			b.WriteString(`'\''`)
+			continue
+		}
+		b.WriteByte(name[i])
+	}
+	b.WriteByte('\'')
+	return b.String()
+}

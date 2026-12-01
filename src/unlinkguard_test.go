@@ -281,39 +281,63 @@ func matchDeletionPatterns(src string) []deletionMatch {
 		}
 	}
 
+	// The scan works on the code with every whitespace byte removed. That is exactly the
+	// relation the patterns are matched by — a pattern hits when its characters appear in
+	// order with only whitespace between them — so the question "does this pattern occur
+	// here?" becomes a substring search in one compact string, and the answer for a whole
+	// file costs one pass instead of a window restarted at every byte.
+	//
+	// The old form of this loop walked the source from every offset and skipped whitespace
+	// forward. With comments blanked into runs of spaces, the run it had to walk grew with
+	// the file, which made the walk quadratic, and the whole suite spent minutes inside it
+	// under -race. Nothing about what counts as a hit changed with the rewrite; the
+	// equivalence is what TestMatchCoversEveryOccurrenceInTheTokenView walks over the
+	// real sources, and TestMatchFindsEveryPatternInEveryLayout over the shapes a bypass
+	// would take.
+	compact := make([]byte, 0, len(src))
+	at := make([]int, 0, len(src))   // compact index -> offset of that byte
+	from := make([]int, 0, len(src)) // compact index -> first offset a match there starts from
+	wsStart := -1
+	for i := 0; i < len(code); i++ {
+		c := code[i]
+		if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+			if wsStart < 0 {
+				wsStart = i
+			}
+			continue
+		}
+		start := i
+		if wsStart >= 0 {
+			start = wsStart
+		}
+		compact = append(compact, c)
+		at = append(at, i)
+		from = append(from, start)
+		wsStart = -1
+	}
+	cs := string(compact)
+
 	for _, pat := range deletionPatterns {
 		patCompact := strings.ReplaceAll(pat, " ", "")
-		// Walk the code with a moving window that skips whitespace, so "syscall .
-		// \n Unlink" matches "syscall.Unlink".
-		for off := 0; off < len(code); off++ {
-			matched := true
-			consumed := 0
-			for k := 0; k < len(patCompact); {
-				if off+consumed >= len(code) {
-					matched = false
-					break
-				}
-				c := code[off+consumed]
-				if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
-					consumed++
-					continue
-				}
-				if c != patCompact[k] {
-					matched = false
-					break
-				}
-				k++
-				consumed++
+		if patCompact == "" {
+			continue // no pattern is empty; an empty one would match everywhere
+		}
+		for j := 0; j+len(patCompact) <= len(cs); {
+			k := strings.Index(cs[j:], patCompact)
+			if k < 0 {
+				break
 			}
-			if !matched {
-				continue
-			}
-			line := lineOf(off)
+			j += k
+			last := j + len(patCompact) - 1
+			// The line of the first byte of the match, not of the whitespace in front of
+			// it: a call that opens a line belongs to that line, and the report quotes the
+			// line it names.
+			line := lineOf(at[j])
 			out = append(out, deletionMatch{
-				start: off, end: off + consumed,
+				start: from[j], end: at[last] + 1,
 				line: line, text: lineText(line), sample: pat,
 			})
-			off += consumed - 1
+			j = last + 1 // the next hit starts after this one, as the old walk did
 		}
 	}
 	// One hit per *call*, not per line. Deduplicating by line was the obvious thing

@@ -14,7 +14,9 @@
 # and is checked as a static fixture instead.
 #
 # Cases are recorded for an unprivileged user only: prompts and permission
-# errors differ for uid 0 (FR-13), so a root run records nothing and says so.
+# errors differ for uid 0 (FR-13), so a root run refuses before it touches the
+# output directory — the corpus is removed and rewritten on a normal run, so a
+# refusal that happens afterwards would already have destroyed the ground truth.
 #
 # usage: scripts/baseline.sh [output-dir]
 #        RM=/path/to/rm scripts/baseline.sh        # pick a specific rm
@@ -30,6 +32,20 @@ if ! command -v "$prog" >/dev/null 2>&1; then
 fi
 if ! command -v base64 >/dev/null 2>&1; then
 	echo "baseline: base64 not found" >&2
+	exit 1
+fi
+
+# The root refusal comes here, before the output directory is touched, because the
+# first thing the script does with that directory is delete the corpus inside it. A
+# corpus is the ground truth of AC-3: a script that promised "a root run records
+# nothing" and then removed 118 recorded cases, wrote root-flavoured expectations in
+# their place and exited 1 was lying in the one place the project trusts blindly.
+# The per-case check below stays as a second line: if this guard is ever moved, cases
+# skip instead of recording uid-0 behaviour.
+if [ "$(id -u)" = 0 ]; then
+	echo "baseline: running as root, nothing recorded (prompts and permission" >&2
+	echo "          errors differ for uid 0); re-run as an unprivileged user" >&2
+	echo "baseline: $out was not created and nothing in it was removed" >&2
 	exit 1
 fi
 
@@ -280,12 +296,6 @@ if [ "$have_python3" = 1 ]; then
 else
 	echo "skip  socket-i (python3 missing)"
 	skipped=$((skipped + 1))
-fi
-
-if [ "$is_root" = 1 ]; then
-	echo "baseline: running as root, nothing recorded (prompts and permission" >&2
-	echo "          errors differ for uid 0); re-run as an unprivileged user" >&2
-	exit 1
 fi
 
 echo "baseline: $recorded case(s) in ${out#"$root"/}, $skipped skipped (rm: $prog_version)"

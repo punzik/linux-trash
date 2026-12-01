@@ -25,7 +25,15 @@ const tryHelp = "Try '" + progName + " --help' for more information."
 var errNotImplemented = errors.New("not implemented at this build stage (see docs/requirements.md §15)")
 
 // usageError is an argument error: the message plus the try-help line (FR-7).
-type usageError struct{ msg string }
+//
+// hint is the second line FR-7 asks for when one of the arguments is also a file
+// (leadingHyphenHint). It is empty for every error that is not about an option, and
+// empty is the common case: a parse error with no file named like an option is the
+// ordinary way to fail.
+type usageError struct {
+	msg  string
+	hint string
+}
 
 func (e *usageError) Error() string { return e.msg }
 
@@ -39,9 +47,19 @@ func diagf(w io.Writer, format string, a ...any) {
 }
 
 // reportError prints err and returns the exit code to use (FR-7): a usage error
-// additionally prints the try-help line.
+// additionally prints the try-help line, and after it the line naming an argument that
+// is also a file, when the error carries one. The hint comes first because that is the
+// order rm prints it in — the specific suggestion before the general one:
+//
+//	trash: unrecognized option '--bogus'
+//	Try 'trash ./-foo' to remove the file '-foo'.
+//	Try 'trash --help' for more information.
 func reportError(err error, stderr io.Writer) int {
 	diagf(stderr, "%v", err)
+	var ue *usageError
+	if errors.As(err, &ue) && ue.hint != "" {
+		fmt.Fprintln(stderr, ue.hint)
+	}
 	if !errors.Is(err, errNotImplemented) {
 		fmt.Fprintln(stderr, tryHelp)
 	}

@@ -189,6 +189,7 @@ func (st *stopSignal) release() {
 func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	o, err := parseArgs(argv)
 	if err != nil {
+		attachLeadingHyphenHint(err, argv)
 		return reportError(err, stderr)
 	}
 	switch o.special {

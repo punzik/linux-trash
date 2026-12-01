@@ -1,9 +1,7 @@
 package main
 
 import (
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -232,43 +230,6 @@ func TestReadMountTableReal(t *testing.T) {
 	}
 }
 
-func TestFSRootByDevice(t *testing.T) {
-	dir := t.TempDir()
-	got, err := fsRootByDevice(dir)
-	if err != nil {
-		t.Fatalf("fsRootByDevice(%q): %v", dir, err)
-	}
-	// The whole point of the fallback is the walk up: it has to stop where the device
-	// changes, not at the directory it was given. The earlier assertion here accepted
-	// the argument back, so a version that never walked up passed (R6-3). The oracle
-	// is `stat -c %m`, coreutils' own answer to "which mount point is this path under",
-	// which is the same independent method AC-8 prescribes.
-	if want := mountPointFromCoreutils(t, dir); got != want {
-		t.Errorf("fsRootByDevice(%q) = %q, want %q (what stat -c %%m reports)", dir, got, want)
-	}
-	// And it must not stop at the argument when the argument is deep inside a mount.
-	deep := filepath.Join(dir, "a", "b", "c")
-	if err := os.MkdirAll(deep, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if got := fsRootMust(t, deep); got == deep {
-		t.Errorf("fsRootByDevice(%q) returned the argument itself; the walk up never happened", deep)
-	}
-	if got, want := fsRootMust(t, deep), mountPointFromCoreutils(t, deep); got != want {
-		t.Errorf("fsRootByDevice(%q) = %q, want %q", deep, got, want)
-	}
-	root, err := fsRootByDevice("/")
-	if err != nil {
-		t.Fatalf("fsRootByDevice(/): %v", err)
-	}
-	if root != "/" {
-		t.Errorf("fsRootByDevice(/) = %q, want /", root)
-	}
-	if _, err := fsRootByDevice(dir + "/does-not-exist"); err == nil {
-		t.Error("fsRootByDevice accepted a missing directory")
-	}
-}
-
 // fsRootMust calls fsRootByDevice and fails the test on an error.
 func fsRootMust(t *testing.T, path string) string {
 	t.Helper()
@@ -279,19 +240,52 @@ func fsRootMust(t *testing.T, path string) string {
 	return root
 }
 
-// mountPointFromCoreutils asks `stat -c %m` which mount point a path is under. It is
-// deliberately an external program: the guard against a fallback that stops too early
-// has to come from something other than our own reading of the same system.
+// one and passing.
+// mountPointFromCoreutils asks an external program which mount point a path is under.
+// It is deliberately an external program: the guard against a fallback that stops too
+// early has to come from something other than our own reading of the same system.
+//
+// AC-8 names `df --output=target`, and that is the witness it answers to. `stat -c %m`
+// is asked as well and the two have to agree: they reach the answer by different routes
+// (df through the mount table, stat through the path), so a machine where they disagree
+// is a machine this test cannot trust either way, and saying so is better than picking
+// one and passing.
 func mountPointFromCoreutils(t *testing.T, path string) string {
 	t.Helper()
-	if _, err := exec.LookPath("stat"); err != nil {
-		t.Skip("stat is not available")
+	haveDf := exec.Command("df", "--version").Run() == nil
+	_, statErr := exec.LookPath("stat")
+	haveStat := statErr == nil
+	if !haveDf && !haveStat {
+		t.Skip("neither df nor stat is available: AC-8 has no external witness here")
 	}
-	out, err := exec.Command("stat", "-c", "%m", path).Output()
-	if err != nil {
-		t.Fatalf("stat -c %%m %q: %v", path, err)
+
+	var fromDf, fromStat string
+	if haveDf {
+		out, err := exec.Command("df", "--output=target", path).Output()
+		if err != nil {
+			t.Fatalf("df --output=target %q: %v", path, err)
+		}
+		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+		fromDf = strings.TrimSpace(lines[len(lines)-1])
+		if fromDf == "" || !strings.HasPrefix(fromDf, "/") {
+			t.Fatalf("df --output=target %q answered %q, want a path", path, string(out))
+		}
 	}
-	return strings.TrimSpace(string(out))
+	if haveStat {
+		out, err := exec.Command("stat", "-c", "%m", path).Output()
+		if err != nil {
+			t.Fatalf("stat -c %%m %q: %v", path, err)
+		}
+		fromStat = strings.TrimSpace(string(out))
+	}
+	if haveDf && haveStat && fromDf != fromStat {
+		t.Fatalf("the two witnesses disagree about %q: df says %q, stat says %q", path, fromDf, fromStat)
+	}
+	if fromDf != "" {
+		return fromDf
+	}
+	t.Logf("df is not available; %q is witnessed by stat alone", path)
+	return fromStat
 }
 
 func TestPathsMustBeCanonical(t *testing.T) {

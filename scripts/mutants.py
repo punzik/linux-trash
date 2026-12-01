@@ -87,6 +87,32 @@ MUTANTS = [
     ("M16-composition-loses-the-chain", "src/move.go",
      'return fmt.Errorf("%w (and the index could not be updated: %s)", opErr, journalErr)',
      'return fmt.Errorf("%s (and the index could not be updated: %s)", opErr, journalErr)', ""),
+
+    # 1d1: the leading-hyphen hint (FR-7, AC-26). Each of these is a way the line could
+    # be printed and still leave the user with wrong advice.
+    ("M17-hint-never-attached", "src/main.go",
+     "\tattachLeadingHyphenHint(err, argv)\n", "", ""),
+    ("M18-hint-prints-after-try-help", "src/messages.go",
+     "\tif errors.As(err, &ue) && ue.hint != \"\" {\n\t\tfmt.Fprintln(stderr, ue.hint)\n\t}\n\tif !errors.Is(err, errNotImplemented) {\n\t\tfmt.Fprintln(stderr, tryHelp)\n\t}\n",
+     "\tif !errors.Is(err, errNotImplemented) {\n\t\tfmt.Fprintln(stderr, tryHelp)\n\t}\n\tif errors.As(err, &ue) && ue.hint != \"\" {\n\t\tfmt.Fprintln(stderr, ue.hint)\n\t}\n", ""),
+    ("M19-hint-stops-at-end-of-options", "src/hyphen.go",
+     "\t\tif len(arg) < 2 || !strings.HasPrefix(arg, \"-\") {\n",
+     "\t\tif arg == \"--\" {\n\t\t\treturn \"\"\n\t\t}\n\t\tif len(arg) < 2 || !strings.HasPrefix(arg, \"-\") {\n", ""),
+    ("M20-hint-cuts-at-equals", "src/hyphen.go",
+     "\t\tif _, err := lstatPath(\"./\" + arg); err != nil {\n",
+     "\t\tname, _, _ := strings.Cut(arg, \"=\")\n\t\tif _, err := lstatPath(\"./\" + name); err != nil {\n", ""),
+    ("M21-hint-accepts-a-bare-dash", "src/hyphen.go",
+     "\t\tif len(arg) < 2 || !strings.HasPrefix(arg, \"-\") {\n",
+     "\t\tif len(arg) < 1 || !strings.HasPrefix(arg, \"-\") {\n", ""),
+    # M22 keeps its meaning after the 1d review changed the line (F-4): the `./` is not
+    # punctuation, it is what stops the suggested `trash -foo` from being parsed as an
+    # option again. Dropped along the way: M23 (the file half unquoted) — after D-26 a
+    # mutant on the *wording* of a diagnostic is not worth a full test run, and the
+    # consequence it stood for (the suggestion must name the file) is what
+    # TestLeadingHyphenHintSuggestionNamesTheFile checks, with bash as the parser.
+    ("M22-hint-loses-the-dot-slash", "src/hyphen.go",
+     "\t\treturn fmt.Sprintf(\"Try '%s ./%s' to remove the file %s.\",\n\t\t\tprogName, quoteShellCommand(arg), quoteName(arg))",
+     "\t\treturn fmt.Sprintf(\"Try '%s %s' to remove the file %s.\",\n\t\t\tprogName, quoteShellCommand(arg), quoteName(arg))", ""),
 ]
 
 

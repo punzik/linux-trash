@@ -15,4 +15,18 @@ for arch in amd64 arm64 riscv64; do
 		status=1
 	fi
 done
+
+# AC-26, the second half: the shipped binary is one static ELF, with no loader and no
+# shared libraries to be missing on the machine it lands on. The cross-builds above go to
+# /dev/null, so this is the only place a real artifact is produced and examined.
+bin=$(mktemp -d)/trash
+if ! command -v file >/dev/null 2>&1; then
+	printf '%-8s SKIP (no file utility to read the ELF)\n' static
+elif out=$(CGO_ENABLED=0 go build -o "$bin" ./src 2>&1) && file -b "$bin" | grep -q 'statically linked'; then
+	printf '%-8s ok\n' static
+else
+	printf '%-8s FAIL\n%s\n%s\n' static "$out" "$(file -b "$bin" 2>/dev/null)"
+	status=1
+fi
+rm -rf "$(dirname "$bin")"
 exit $status
