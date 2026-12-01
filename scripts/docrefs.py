@@ -28,7 +28,11 @@ is reported. Nothing here is "probably fine".
               without backticks;
   commits     a hex token must be a prefix of a full hash known to `git log --all`. The
               abbreviation is not enough: a document may use 8 characters of a commit whose
-              abbreviation is 7;
+              abbreviation is 7. A token on a line that names a digest (`sha256`, `md5`,
+              `digest`, `дайджест` — with a word boundary, so `unshare` is not a digest word)
+              is treated as data and NOT checked: golden digest values are quoted in the
+              journal and are not commits. Those tokens are counted separately in the summary
+              ("taken as digests") so the number is visible instead of silently resolved;
   spec ids    must be defined in docs/requirements.md, at a word boundary — so `AC-1` does
               not pass because `AC-13` exists, and an identifier invented in a review report
               does not pass because that report mentions it;
@@ -58,8 +62,19 @@ Reach, stated because a tripwire that overstates itself is worse than a narrow o
   * history is text: a committed comment containing `func TestFoo(t *testing.T)` buys a note
     (the blocker of round 1 — the document proving itself — is closed; a fully parsed proof
     is not worth a Go parser in a docs gate);
-  * a name erased by `git commit --amend` is gone, and a shallow clone has no history: both
-    are detected and make the run refuse (exit 2), never "clean".
+  * a shallow clone has no history and refuses to run (exit 2), as does a git too old to say
+    whether the clone is shallow — the history check is what separates a retired name from an
+    invented one, so guessing would decide the gate;
+  * `git commit --amend` erases a name from history: a citation of something that existed only
+    in an amended-away commit becomes a FAIL that accuses the document of inventing it. That is
+    the right outcome (the name is not in this repository's history) but the wrong accusation,
+    and nothing here can tell the two apart;
+  * a file referenced by bare basename — `main.go`, `cli_test.go` — is not a path to this tool,
+    and 140 citations in these documents are written that way. Renaming a file is invisible to
+    the check unless the document spells the directory; cite as `src/main.go` when you mean it;
+  * a bare name written without backticks is prose by definition. The journal uses that for
+    names that never existed; it also leaves 14 real citations to existing tests unchecked, and
+    nothing distinguishes "explained in the erratum" from "forgotten".
 
 Exit code: 0 clean (notes allowed, and they are printed), 1 unresolved citations, 2 the
 check could not run (no git, no commits, shallow repository, unreadable document).
@@ -72,8 +87,12 @@ Usage:
 
 import os
 import re
+import signal
 import subprocess
 import sys
+
+# `docrefs.py | head` must not end in a Python traceback about a closed stdout.
+signal.signal(signal.SIGPIPE, signal.SIG_DFL)
 
 REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 
@@ -86,10 +105,11 @@ SHAPES = [
     ("commit", re.compile(r"^[0-9a-f]{7,12}$")),
     ("specid", re.compile(r"^(?:FR|NFR|AC|X|D|A|Q)-\d+$")),
 ]
-# Words that make a hex token a digest rather than a commit. The lookbehind and the digits
-# are the whole point: without them `sha` matches inside `share`, `shared` and `unshare`, and
-# 34 lines of this repository's documents would switch the commit check off for their entire
-# line. `hash` and `sum` are deliberately absent — they occur in prose.
+# Words that make a hex token a digest rather than a commit. The lookbehind and the mandatory
+# digits are the whole point: without them `sha` matches inside `share`, `shared` and
+# `unshare`, and every hex token on such a line is waved through — which is how a fabricated
+# commit hash survived two rounds of review of this very file. `hash` and `sum` are
+# deliberately absent: they occur in prose.
 DIGEST_WORD = re.compile(r"(?<![A-Za-z])(?:sha[-_]?[0-9]+|md5|digest|дайджест)", re.I)
 TEST_DECL = re.compile(r"^func (Test[A-Za-z0-9_]*)\(", re.M)
 
@@ -98,49 +118,56 @@ class CannotRun(Exception):
     pass
 
 
-def git(*args):
-    """stdout of a git command, or None when git answered non-zero (e.g. grep: no match)."""
+def git(*args, nomatch=False):
+    """stdout of a git command.
+
+    `nomatch=True` is for the greps, where exit 1 is an answer ("no matches") and only exit
+    >= 2 is a failure. Without that distinction a `git grep` that dies — a corrupt object, a
+    concurrent `git gc`, an OOM — looks like "this name is nowhere", which for HEAD means
+    "every test in the tree is uncommitted", which is reported as 211 notes, which exits 0.
+    A check that cannot answer must not exit 0, and that was the third round's major.
+    """
     try:
         out = subprocess.run(["git"] + list(args), cwd=REPO, capture_output=True, text=True)
     except OSError as e:
         raise CannotRun("git could not be started: %s" % e)
-    return out.stdout if out.returncode == 0 else None
+    if out.returncode == 0:
+        return out.stdout
+    if nomatch and out.returncode == 1:
+        return ""
+    raise CannotRun("git %s failed (exit %d): %s"
+                    % (" ".join(args[:3]), out.returncode, out.stderr.strip()[:200]))
 
 
 def commits():
-    out = git("log", "--all", "--format=%H")
-    if out is None:
-        raise CannotRun("`git log --all` failed: is this a git repository?")
-    shas = out.split()
+    shas = git("log", "--all", "--format=%H").split()
     if not shas:
         raise CannotRun("the repository has no commits, so history cannot be checked")
     return shas
 
 
 def shallow_state():
-    """"true", "false", or "unknown" — unknown is reported, never assumed."""
-    out = git("rev-parse", "--is-shallow-repository")
-    if out is None:
-        return "unknown"
-    value = out.strip()
+    """"false" or nothing. Anything else — shallow, or a git too old to answer — refuses:
+    history is how a retired name is distinguished from an invented one, and guessing
+    "probably not shallow" would let the guess decide the gate."""
+    value = git("rev-parse", "--is-shallow-repository").strip()
     if value == "true":
         raise CannotRun("this is a shallow clone: history is not here, and a citation that "
                         "only history can vouch for would fail for the wrong reason")
-    return value if value == "false" else "unknown"
+    if value != "false":
+        raise CannotRun("`git rev-parse --is-shallow-repository` answered %r; the history check "
+                        "needs to know" % value)
+    return value
 
 
 def head_paths():
-    out = git("ls-tree", "-r", "--name-only", "HEAD")
-    if out is None:
-        raise CannotRun("`git ls-tree HEAD` failed")
-    return set(out.split())
+    return set(git("ls-tree", "-r", "--name-only", "HEAD").split())
 
 
 def head_tests():
     """Test names declared under src/ in HEAD — one git call, parsed here."""
-    out = git("grep", "-h", "-E", "^func Test[A-Za-z0-9_]*\\(", "HEAD", "--", "src/")
-    if out is None:
-        return set()
+    out = git("grep", "-h", "-E", r"^func Test[A-Za-z0-9_]*\(", "HEAD", "--", "src/",
+              nomatch=True)
     return {m.group(1) for m in re.finditer(r"^func (Test[A-Za-z0-9_]*)\(", out, re.M)}
 
 
@@ -182,8 +209,8 @@ def declared_in_history(name, shas):
     commit per unknown name — ~0.1 s per typo at 13 commits, ~2 s at 213, and a slow gate is
     a gate that gets skipped.
     """
-    out = git("grep", "-l", "-F", "func %s(" % name, *shas, "--", "src/")
-    return bool(out and out.strip())
+    out = git("grep", "-l", "-F", "func %s(" % name, *shas, "--", "src/", nomatch=True)
+    return bool(out.strip())
 
 
 def main():
