@@ -159,13 +159,13 @@ func sectionOf(spec optionSpec, extensions bool) bool {
 func indent(n int) string { return strings.Repeat(" ", n) }
 
 // pendingOptions are the documented options this build parses but does not act on, in
-// the order of optionTable. It is the same fact the parser decides on (stage1Options),
+// the order of optionTable. It is the same fact the parser decides on (implementedOptions),
 // read the other way round, which is what keeps the note in --help from claiming
 // something is unimplemented a substage already built.
 func pendingOptions() []string {
 	var out []string
 	for _, spec := range optionTable {
-		if spec.hidden || specialOption(spec.id) || stage1Options[spec.id] {
+		if spec.hidden || specialOption(spec.id) || implementedOptions[spec.id] {
 			continue
 		}
 		out = append(out, spec.id)

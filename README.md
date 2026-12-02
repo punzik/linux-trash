@@ -145,7 +145,8 @@ is refused unless `--allow-mounted-subtrees`, `--no-preserve-root` is accepted
 but has no effect, quoting always uses C-locale byte semantics, and long options
 are not abbreviated — `trash` wants the whole name, while `rm` takes any unambiguous
 prefix (`--recur`, `--verbos`), a rule that cannot hold once the extension options
-are there (X-25).
+are there. The same applies to option values: `--interactive=a` is refused here, where
+`rm` reads it as `always` (X-25).
 
 ## License
 

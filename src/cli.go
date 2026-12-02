@@ -2,13 +2,15 @@ package main
 
 import "strings"
 
-// interactiveMode mirrors the rm interactive states (FR-13, FR-14).
+// interactiveMode mirrors the rm interactive states (FR-13, FR-14). There are three, not
+// four: `-I` is not a fourth way of asking about an object, it is one question asked for
+// the whole run, which is why it lives in options.promptOnce and not here. rm.c keeps the
+// two apart in exactly the same way, as x.interactive and prompt_once.
 type interactiveMode int
 
 const (
 	interactiveDefault interactiveMode = iota // ask only for write-protected objects
 	interactiveNever                          // -f, --interactive=never
-	interactiveOnce                           // -I, --interactive=once
 	interactiveAlways                         // -i, --interactive=always
 )
 
@@ -65,6 +67,7 @@ func (m mode) String() string {
 type options struct {
 	// rm-compatible removal behaviour (FR-3, FR-8, FR-13..FR-15, FR-29, FR-36, FR-38)
 	interactive            interactiveMode
+	promptOnce             bool // -I, --interactive=once: one question for the run (FR-14)
 	ignoreMissingFiles     bool
 	oneFileSystem          bool
 	preserveRoot           bool // default true (FR-4)
@@ -288,19 +291,26 @@ func specialOption(id string) bool {
 	return false
 }
 
-// stage1Options lists the options whose behaviour this build acts on. Everything else
-// that parses is recorded and then reported as not implemented: the rule that decides
-// it is the same one the removal path follows (FR-30, NFR-4), because an option that is
-// accepted but ignored changes what the user believes the run did.
-var stage1Options = map[string]bool{
+// implementedOptions lists the options whose behaviour this build acts on. Everything
+// else that parses is recorded and then reported as not implemented: the rule that
+// decides it is the same one the removal path follows (FR-30, NFR-4), because an option
+// that is accepted but ignored changes what the user believes the run did.
+//
+// The name says what the list means, not which stage wrote it: `-i` came from stage 1 and
+// `--interactive` from stage 2, and the question they decide is the same one --help and
+// the parity harness ask of every entry — does this option do anything yet?
+var implementedOptions = map[string]bool{
 	"-f":                       true,
 	"-i":                       true, // FR-13, the questions of 1c3
+	"-I":                       true, // FR-14, the one-time question of 2c
+	"--interactive":            true, // FR-3, FR-13, the WHEN values of 2c
 	"-r":                       true,
 	"-d":                       true,
 	"-v":                       true,
 	"--fail-fast":              true, // FR-36, the loop stops on the first error
 	"--one-file-system":        true, // FR-15
 	"--allow-mounted-subtrees": true, // FR-29
+	"---presume-input-tty":     true, // FR-58, hidden; forges only the terminal answer
 }
 
 // parseArgs implements the rm-compatible grammar (FR-1, FR-2, FR-3): getopt semantics
@@ -315,7 +325,7 @@ var stage1Options = map[string]bool{
 //     dashdash-help);
 //   - an option that exists but is not implemented yet makes the whole invocation
 //     not-implemented rather than being ignored, for the reason given at
-//     stage1Options.
+//     implementedOptions.
 //
 // Repetition follows FR-3: the last occurrence of an option decides. For the options
 // this build acts on that means the same value written twice, so no last-wins logic is
@@ -335,7 +345,7 @@ func parseArgs(argv []string) (*options, error) {
 
 		switch {
 		case strings.HasPrefix(arg, "--") && len(arg) > 2:
-			name, _, hasValue := strings.Cut(arg[2:], "=")
+			name, value, hasValue := strings.Cut(arg[2:], "=")
 			spec := optionByLong(name)
 			if spec == nil {
 				return nil, newUsageError("unrecognized option '%s'", arg)
@@ -354,8 +364,10 @@ func parseArgs(argv []string) (*options, error) {
 				return o, nil
 			}
 			o.mark(spec.id)
-			o.apply(spec.id)
-			if !stage1Options[spec.id] {
+			if err := o.apply(spec.id, value, hasValue); err != nil {
+				return nil, err
+			}
+			if !implementedOptions[spec.id] {
 				unimplemented = true
 			}
 
@@ -366,8 +378,12 @@ func parseArgs(argv []string) (*options, error) {
 					return nil, newUsageError("invalid option -- '%c'", arg[k])
 				}
 				o.mark(spec.id)
-				o.apply(spec.id)
-				if !stage1Options[spec.id] {
+				// A short option never carries a value: -I2 is a second option,
+				// not -I with an argument (FR-1).
+				if err := o.apply(spec.id, "", false); err != nil {
+					return nil, err
+				}
+				if !implementedOptions[spec.id] {
 					unimplemented = true
 				}
 			}
@@ -388,13 +404,26 @@ func parseArgs(argv []string) (*options, error) {
 
 // apply records the effect one occurrence of an option has on the parsed options. The
 // ids are the canonical ones, so -R and --recursive arrive here as -r.
-func (o *options) apply(id string) {
+//
+// value and hasValue are what a long option carried after `=` and whether the `=` was
+// there at all; only the options declared optionalValue look at them, and for a short
+// option the caller passes "" and false. An option that cannot say what it means returns
+// the refusal here, so that the parser reports it in the position it was written in —
+// which is what getopt and rm's own argmatch do.
+//
+// The three fields the interactive options move are the three of rm.c (x.interactive,
+// x.ignore_missing_files, prompt_once); the table they come from is in docs/stage2.md §2.3,
+// measured option by option against rm 9.11. Last occurrence wins because this runs once
+// per occurrence (FR-3), and `-I` after `-f` sets prompt_once back — which is why `-f -I`
+// asks and `-I -f` does not.
+func (o *options) apply(id string, value string, hasValue bool) error {
 	switch id {
 	case "-f":
 		// FR-8 and FR-3: -f means "there was nothing there is not an error" and
 		// "ask me nothing".
 		o.ignoreMissingFiles = true
 		o.interactive = interactiveNever
+		o.promptOnce = false
 	case "-i":
 		// FR-3: -i asks, and it takes back the promise -f made about a missing
 		// operand. Both fields move together and the last option written wins, which is
@@ -403,7 +432,19 @@ func (o *options) apply(id string) {
 		//	trash -i -f missing  -> silent, exit 0   (-f was last)
 		//	trash -f -i missing  -> an error, exit 1 (-i was last)
 		o.interactive = interactiveAlways
+		o.promptOnce = false
 		o.ignoreMissingFiles = false
+	case "-I":
+		// FR-14. rm.c sets three fields for `-I` and one of them is not a mode: the
+		// per-object questions stay the ordinary ones, and what `-I` adds is the single
+		// question of askOnce. This is also why `-I` is not a fourth interactiveMode, and
+		// why a strict `--interactive=WHEN` cannot accept an abbreviation here without
+		// inventing a fourth mode that rm does not have per object (docs/stage2.md §2.3).
+		o.interactive = interactiveDefault
+		o.promptOnce = true
+		o.ignoreMissingFiles = false
+	case "--interactive":
+		return o.setInteractive(value, hasValue)
 	case "-r":
 		o.recursive = true
 	case "-d":
@@ -416,5 +457,10 @@ func (o *options) apply(id string) {
 		o.oneFileSystem = true
 	case "--allow-mounted-subtrees":
 		o.allowMountedSubtrees = true
+	case "---presume-input-tty":
+		// FR-58. The option forges one answer to one question — the one FR-13 asks about
+		// stdin — and nothing else; newPrompter is where it takes effect.
+		o.presumeInputTTY = true
 	}
+	return nil
 }

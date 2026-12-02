@@ -256,3 +256,157 @@ func TestAnswerArrivesThroughTheStopWiredPath(t *testing.T) {
 		t.Errorf("stderr = %q, want %q", e.errOut.String(), want)
 	}
 }
+
+// onceQuestionOptions is the argv of `trash -I a1 a2 a3 a4` as the run sees it: the
+// one-time question is due, and four operands are named. The files themselves are not
+// needed — the question stands before anything is opened, which is the whole point of
+// asking it once.
+func onceQuestionOptions() *options {
+	o := newOptions()
+	o.mark("-I")
+	o.promptOnce = true
+	o.operands = []string{"a1", "a2", "a3", "a4"}
+	return o
+}
+
+func TestStopSignalAtTheOnceQuestion(t *testing.T) {
+	// FR-37 at the one question that stands before the operand loop. `answer` reports
+	// "not yes" for a refusal and for a signal alike, and the check that turns the first
+	// of them into exit 0 lives in runOperands — so a build that ends the run here without
+	// asking that check exits 0 on Ctrl-C, and the script that pressed it reads its own
+	// interrupted run as a success. rm dies of the signal here: `rm -I a1 a2 a3 a4` with a
+	// SIGINT at the question leaves all four files and dies with SIGINT itself (exit 130
+	// for a shell), while the answer "n" exits 0. Both branches are asserted below, because
+	// the fix that makes the first one right is one that can silently make both 130.
+	fixedMoveClock(t)
+	dir := t.TempDir()
+	basketForRun(t, dir)
+
+	runOnceQuestion := func(t *testing.T, fireSignal bool, answered string) (code int, proceeded bool, stderr string) {
+		t.Helper()
+		fired := make(chan struct{})
+		stdin := newPipeStdin()
+		defer stdin.close()
+		if answered != "" {
+			// An answer that is already there: the question is read, not interrupted.
+			go func() {
+				_, _ = stdin.w.Write([]byte(answered))
+				_ = stdin.w.Close()
+			}()
+		}
+		errOut := newNotifiedStderr()
+
+		s := newRunState(onceQuestionOptions(), stdin, &bytes.Buffer{}, errOut)
+		defer s.close()
+		installTestBasket(t, s, dir, dir)
+		s.stopped = firedStopped(fired)
+		s.prompt.stop = fired
+
+		done := make(chan int, 1)
+		proceed := make(chan bool, 1)
+		go func() {
+			code, ok := s.onceQuestion()
+			proceed <- ok
+			done <- code
+		}()
+
+		select {
+		case <-errOut.seen:
+		case <-done:
+			t.Fatalf("the run ended before it asked anything: stderr=%q", errOut.String())
+		case <-time.After(10 * time.Second):
+			t.Fatalf("no -I question within 10s; stderr so far: %q", errOut.String())
+		}
+
+		if fireSignal {
+			close(fired) // the signal, arriving while the question is open
+		}
+		select {
+		case code := <-done:
+			return code, <-proceed, errOut.String()
+		case <-time.After(5 * time.Second):
+			t.Fatalf("the run is still at the question; stderr=%q", errOut.String())
+		}
+		return 0, false, ""
+	}
+
+	t.Run("signal at the question", func(t *testing.T) {
+		code, proceeded, stderr := runOnceQuestion(t, true, "")
+		if code != exitSignal {
+			t.Errorf("exit = %d, want %d: a signal is not a refusal (FR-37); stderr=%q", code, exitSignal, stderr)
+		}
+		if proceeded {
+			t.Error("the run went on to the operands after a signal")
+		}
+		if want := "trash: remove 4 arguments? "; stderr != want {
+			t.Errorf("stderr = %q, want the question alone, with no error line for a stopped run", stderr)
+		}
+	})
+
+	// The branch the fix must not break: an answer of "no" is a run that did not happen,
+	// and that is exit 0 (FR-13), not 130.
+	t.Run("answer no", func(t *testing.T) {
+		code, proceeded, stderr := runOnceQuestion(t, false, "n\n")
+		if code != exitOK {
+			t.Errorf("exit = %d, want %d: a refusal is not a stopped run (FR-13); stderr=%q", code, exitOK, stderr)
+		}
+		if proceeded {
+			t.Error("the run went on to the operands after the answer n")
+		}
+	})
+}
+
+func TestRealSignalAtTheOnceQuestionEndsTheRunWith130(t *testing.T) {
+	// The wiring between the installed handler and the one-time question. The test above
+	// hands onceQuestion a channel of its own, which is what a unit can do; what remains
+	// unproven is that `removeMode` connects the real handler to it at all — a build that
+	// forgot one of the two assignments there would pass every test written so far. So
+	// this one goes through run with a real SIGINT, the way a user pressing Ctrl-C does.
+	fixedMoveClock(t)
+	dir := t.TempDir()
+	basketForRun(t, dir)
+	names := []string{"a1", "a2", "a3", "a4"}
+	for _, name := range names {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(dir)
+
+	stdin := newPipeStdin()
+	defer stdin.close()
+	errOut := newNotifiedStderr()
+	done := make(chan int, 1)
+	go func() {
+		done <- run(append(append([]string{}, "-I"), names...), stdin, &bytes.Buffer{}, errOut)
+	}()
+
+	select {
+	case <-errOut.seen:
+	case code := <-done:
+		t.Fatalf("the run ended before it asked anything: exit=%d, stderr=%q", code, errOut.String())
+	case <-time.After(10 * time.Second):
+		t.Fatalf("no -I question within 10s; stderr so far: %q", errOut.String())
+	}
+	if err := syscall.Kill(syscall.Getpid(), syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+
+	var code int
+	select {
+	case code = <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("the run is still at the question after a real SIGINT; stderr=%q", errOut.String())
+	}
+	if code != exitSignal {
+		t.Errorf("exit = %d, want %d (FR-37); stderr=%q", code, exitSignal, errOut.String())
+	}
+	for _, name := range names {
+		if _, err := lstatPath(name); err != nil {
+			t.Errorf("%s: the operand moved after the signal (%v)", name, err)
+		}
+	}
+	if want := "trash: remove 4 arguments? "; errOut.String() != want {
+		t.Errorf("stderr = %q, want the question and no error line", errOut.String())
+	}
+}

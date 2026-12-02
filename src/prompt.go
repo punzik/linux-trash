@@ -46,8 +46,12 @@ func newPrompter(o *options, stdin io.Reader, stderr io.Writer) *prompter {
 	return &prompter{
 		in:     bufio.NewReader(stdin),
 		stderr: stderr,
-		tty:    stdinIsTTY(stdin),
-		o:      o,
+		// FR-13 asks only for a write-protected object, and only where an answer could
+		// arrive. FR-58 forges the second half of that for the tests which have no
+		// terminal to hand out: `---presume-input-tty` answers this one question about
+		// stdin and nothing else, so it belongs here rather than in the mode logic.
+		tty: stdinIsTTY(stdin) || o.presumeInputTTY,
+		o:   o,
 	}
 }
 
@@ -60,9 +64,10 @@ func (eofReader) Read([]byte) (int, error) { return 0, io.EOF }
 // (see isTerminal). A stream that is not a descriptor at all — a string in a test, a
 // closed pipe — is not a terminal, so a question nobody could answer is never asked.
 //
-// The option that forges this answer, ---presume-input-tty of FR-58, is recognised and
-// refused as unimplemented at this build stage; the day it takes effect, it takes effect
-// here, before the question of FR-13 is decided.
+// This is the only question the program asks about stdin, and ---presume-input-tty of
+// FR-58 forges exactly this answer: newPrompter takes the disjunction of this probe and
+// the option. It is a declaration about one answer, not a claim that the descriptor is a
+// terminal, so isTerminal stays the unforgeable probe it is.
 func stdinIsTTY(stdin io.Reader) bool {
 	f, ok := stdin.(*os.File)
 	return ok && isTerminal(int(f.Fd()))
@@ -133,6 +138,36 @@ func (p *prompter) ask(ref *operandRef) (bool, error) {
 		return true, nil
 	}
 	return p.question(promptText(ref, p.o, true))
+}
+
+// askOnce is the single question `-I` and `--interactive=once` ask before any operand is
+// touched (FR-14). The condition for asking it — asked at all — belongs to the caller and
+// is FR-14's own words: recursive removal, or more than three operands. This function is
+// the question, asked once, and the answer read the same way every other answer is read.
+//
+// Unlike the write-protected question this one is not gated on a terminal: rm prints it and
+// then reads the answer from stdin whatever stdin is (measured, and the corpus records it:
+// `once-four` with stdin /dev/null shows the question and leaves the files alone). So a
+// run with no terminal gets the question and declines it on EOF, which is FR-13's answer
+// for a question that could not be answered — and it is why the refusal exits 0 rather than
+// failing: nothing was wrong with the run, the user just did not say yes.
+func (p *prompter) askOnce(count int, recursive bool) (bool, error) {
+	return p.question(onceQuestion(count, recursive))
+}
+
+// onceQuestion is the wording of FR-12 for that question: `remove N arguments? `, with
+// ` recursively` when `-r` is in effect. The count decides the ending — rm has no `(s)`
+// placeholder, it prints the plural forms the number selects (rev.18, and the corpus cases
+// `once-four` and `once-recursive` are exactly the two shapes this has to get right).
+func onceQuestion(count int, recursive bool) string {
+	text := fmt.Sprintf("remove %d argument", count)
+	if count != 1 {
+		text += "s"
+	}
+	if recursive {
+		text += " recursively"
+	}
+	return text
 }
 
 // question prints the question and reads the answer.

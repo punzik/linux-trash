@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"syscall"
 	"unicode"
 	"unicode/utf8"
@@ -41,6 +42,60 @@ func newUsageError(format string, a ...any) error {
 	return &usageError{msg: fmt.Sprintf(format, a...)}
 }
 
+// argmatchError is a refused *value* of an option, where usageError is a refused option
+// *name*. The difference is not cosmetic: the two carry different extra lines, and one of
+// them is a line this error must not carry.
+//
+// A refused value prints the list of accepted values between the message and the try-help
+// line. It never carries the leading-hyphen hint, because rm reaches the value check with
+// its own argmatch, after getopt has already accepted the name, and the hint is a getopt
+// diagnosis. Measured on rm 9.11 with a file named `-foo` in the working directory:
+//
+//	rm --interactive=bad -foo  -> invalid argument, `Valid arguments are:`, try-help, no hint
+//	rm --recursive=1 -foo      -> doesn't allow an argument, the hint, try-help
+//
+// attachLeadingHyphenHint recognises only *usageError, so the distinction in the code is
+// the distinction in the output; the second line of each pair above is what a test pins.
+//
+// kind is rm's own word for the two failures it distinguishes: "invalid" for a value that
+// matches none of the accepted names, "ambiguous" for a value that matches several. A
+// strict parser has no ambiguity to report and still prints the word for the empty value,
+// because the empty value is not an abbreviation — see setInteractive for why matching the
+// wording there costs less than inventing a second difference from the golden record.
+type argmatchError struct {
+	kind   string
+	value  string
+	option string
+	groups [][]string // accepted values, one line per group; empty prints no list
+}
+
+func (e *argmatchError) Error() string {
+	return fmt.Sprintf("%s argument %s for %s", e.kind, quoteName(e.value), quoteName(e.option))
+}
+
+func newArgmatchError(kind, value, option string, groups [][]string) error {
+	return &argmatchError{kind: kind, value: value, option: option, groups: groups}
+}
+
+// block is the value list, in the bytes argmatch writes it in: a header, then one line per
+// group of names that mean the same thing, each name quoted the way the diagnostics quote
+// names. The corpus pins the whole block in golden/interactive-bad-when.
+func (e *argmatchError) block() string {
+	if len(e.groups) == 0 {
+		return ""
+	}
+	lines := make([]string, 0, len(e.groups)+1)
+	lines = append(lines, "Valid arguments are:")
+	for _, group := range e.groups {
+		names := make([]string, len(group))
+		for i, name := range group {
+			names[i] = quoteName(name)
+		}
+		lines = append(lines, "  - "+strings.Join(names, ", "))
+	}
+	return strings.Join(lines, "\n")
+}
+
 // diagf writes one diagnostic line with the "trash: " prefix to stderr (FR-6).
 func diagf(w io.Writer, format string, a ...any) {
 	fmt.Fprintf(w, "%s: %s\n", progName, fmt.Sprintf(format, a...))
@@ -56,6 +111,13 @@ func diagf(w io.Writer, format string, a ...any) {
 //	Try 'trash --help' for more information.
 func reportError(err error, stderr io.Writer) int {
 	diagf(stderr, "%v", err)
+	var am *argmatchError
+	if errors.As(err, &am) {
+		// Between the message and the try-help line, where argmatch prints it.
+		if block := am.block(); block != "" {
+			fmt.Fprintln(stderr, block)
+		}
+	}
 	var ue *usageError
 	if errors.As(err, &ue) && ue.hint != "" {
 		fmt.Fprintln(stderr, ue.hint)

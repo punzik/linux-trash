@@ -227,7 +227,13 @@ func TestNotImplementedHasNoHint(t *testing.T) {
 	}
 	t.Chdir(dir)
 
-	code, out, errOut := runOnce(t, "-I")
+	// The option has to be one this build still refuses. It used to be -I, and 2c built
+	// that one, so the same claim is now made with --dry-run: what decides the absence of
+	// the hint is that the refusal is not about an option name, not which option it is.
+	// The file name goes after -- because the point of the run is the refusal, not the
+	// option scan: bare `-foo` would parse as -f -o -o, and `invalid option -- 'o'` is a
+	// getopt error, which is exactly the class that *does* get the hint.
+	code, out, errOut := runOnce(t, "--dry-run", "--", "-foo")
 	if code != exitFailure {
 		t.Errorf("exit = %d, want %d", code, exitFailure)
 	}

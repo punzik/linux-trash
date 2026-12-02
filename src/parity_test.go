@@ -206,7 +206,7 @@ func parityUnimplementedOptions(args []string) []string {
 			}
 		}
 		for _, id := range ids {
-			if stage1Options[id] || specialOption(id) || seen[id] {
+			if implementedOptions[id] || specialOption(id) || seen[id] {
 				continue
 			}
 			seen[id] = true

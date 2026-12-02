@@ -194,16 +194,14 @@ func TestParseArgsInformationalOptionsStopParsing(t *testing.T) {
 func TestParseArgsRefusesUnimplemented(t *testing.T) {
 	// An option this build does not act on is refused rather than accepted and
 	// ignored: silently ignoring -I would make the run look like the one the user
-	// asked for (FR-30, NFR-4). -i is no longer in this list: 1c3 gave it the questions
-	// of FR-13, and TestParseArgsSetsRemovalFlags covers what it sets.
+	// asked for (FR-30, NFR-4). Two options have left this list: -i, which 1c3 gave the
+	// questions of FR-13, and -I with --interactive and ---presume-input-tty, which 2c
+	// gave the one-time question, the WHEN values and the terminal answer. What is left
+	// here is what the next substages still owe.
 	for _, argv := range [][]string{
-		{"-I"},
-		{"--interactive"},
-		{"--interactive=always", "file"},
 		{"--preserve-root", "-r", "/"},
 		{"--no-preserve-root", "-r", "/"},
 		{"--dry-run", "file"},
-		{"---presume-input-tty", "file"},
 		{"--list"},
 		{"--restore", "id"},
 		{"--purge"},

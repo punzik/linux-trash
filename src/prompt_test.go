@@ -325,32 +325,38 @@ func TestAskDecisions(t *testing.T) {
 	protected := readOnlyFile(t, dir, "p", "x")
 
 	for _, tc := range []struct {
-		mode      interactiveMode
-		tty       bool
-		path      string
-		wantAsked bool
+		mode       interactiveMode
+		tty        bool
+		path       string
+		wantAsked  bool
+		promptOnce bool // -I / --interactive=once: the one-time question
 	}{
 		// Without -i the question needs both halves of FR-13 at once.
-		{interactiveDefault, true, protected, true},
-		{interactiveDefault, false, protected, false},
-		{interactiveDefault, true, writable, false},
-		{interactiveDefault, false, writable, false},
+		{interactiveDefault, true, protected, true, false},
+		{interactiveDefault, false, protected, false, false},
+		{interactiveDefault, true, writable, false, false},
+		{interactiveDefault, false, writable, false, false},
 		// -i asks about every operand, and the terminal is not one of its conditions.
-		{interactiveAlways, true, protected, true},
-		{interactiveAlways, false, protected, true},
-		{interactiveAlways, true, writable, true},
-		{interactiveAlways, false, writable, true},
-		// -I: stage 2 adds its one-time question; per operand it behaves like default.
-		{interactiveOnce, true, protected, true},
-		{interactiveOnce, false, protected, false},
-		{interactiveOnce, true, writable, false},
+		{interactiveAlways, true, protected, true, false},
+		{interactiveAlways, false, protected, true, false},
+		{interactiveAlways, true, writable, true, false},
+		{interactiveAlways, false, writable, true, false},
+		// -I leaves the per-operand decisions exactly as they are: what it adds is the
+		// one-time question, asked once before the loop (FR-14), not a per-operand one.
+		// The three rows below are the three rows of the default mode with promptOnce on,
+		// and they ask what the default rows ask — that is the whole claim, and it is what
+		// the table would miss if -I were allowed to reach ask() with a mode of its own.
+		{interactiveDefault, true, protected, true, true},
+		{interactiveDefault, false, protected, false, true},
+		{interactiveDefault, true, writable, false, true},
 		// -f asks nothing (FR-8, FR-13), not even about a write-protected object on a
 		// terminal: that is how a script moves a read-only file.
-		{interactiveNever, true, protected, false},
-		{interactiveNever, true, writable, false},
+		{interactiveNever, true, protected, false, false},
+		{interactiveNever, true, writable, false, false},
 	} {
 		o := newOptions()
 		o.interactive = tc.mode
+		o.promptOnce = tc.promptOnce
 		asked, proceed, stderr, err := askOf(o, tc.path, tc.tty, "y\n")
 		if err != nil {
 			t.Fatalf("mode=%v tty=%v %s: ask: %v", tc.mode, tc.tty, tc.path, err)

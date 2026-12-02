@@ -71,7 +71,44 @@ func removeMode(o *options, stdin io.Reader, stdout, stderr io.Writer) int {
 	// and moved the operand when an answer arrived afterwards. rm dies there.
 	s.prompt.stop = stop.fire
 
+	// FR-14: `-I` asks once for the whole run before it touches anything, when the run
+	// is the kind of run it is there to guard — a recursive one, or one with more than
+	// three operands. Before the loop, because "no" has to leave every operand alone,
+	// and after the check for missing operands, because rm answers `missing operand` to
+	// `trash -I -r` rather than asking about an empty list (docs/stage2.md §1 п. 2).
+	if o.promptOnce && (o.recursive || len(o.operands) > 3) {
+		if code, proceed := s.onceQuestion(); !proceed {
+			return code
+		}
+	}
+
 	return s.runOperands(o.operands)
+}
+
+// onceQuestion asks the one-time question of FR-14 and says whether the run may go on.
+// It returns the exit code the run ends with when the answer is not "yes", and the two
+// ways of not getting a "yes" are different endings: an answer of "no" is a run that did
+// not happen (FR-13, exit 0, nothing touched), a signal is a run that was stopped (FR-37,
+// exit 130, nothing touched, no error line). answer() cannot tell them apart — it only
+// says "not yes" — so this is where the difference is taken back apart, the same way
+// runOperands does it after the loop for the per-operand questions. The question of FR-14
+// stands before that loop, so the check has to be repeated here: without it a Ctrl-C at
+// this one question exits 0 and says nothing, and a script reads it as success.
+func (s *runState) onceQuestion() (int, bool) {
+	proceed, err := s.prompt.askOnce(len(s.o.operands), s.o.recursive)
+	if err != nil {
+		// The question could not be printed. That is not an answer, so nothing moves
+		// and the run says so rather than continuing as if it had asked.
+		diagf(s.stderr, "%v", err)
+		return exitFailure, false
+	}
+	if !proceed {
+		if s.stopped != nil && s.stopped() {
+			return exitSignal, false
+		}
+		return exitOK, false
+	}
+	return exitOK, true
 }
 
 // runOperands processes every operand and returns the exit code. An error on one
