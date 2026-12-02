@@ -40,10 +40,7 @@ func TestMountedSubtreeRefusalOnRealMount(t *testing.T) {
 			mountNSTestEnv, os.Getenv(mountNSTestEnv))
 	}
 
-	unshare, err := exec.LookPath("unshare")
-	if err != nil {
-		t.Skipf("unshare is not available: %v (the synthetic-table test still covers the logic)", err)
-	}
+	unshare := requireMountNamespace(t)
 	base, err := os.MkdirTemp("", "trash-ac11-")
 	if err != nil {
 		t.Fatal(err)
@@ -85,6 +82,30 @@ const (
 	mountNSTestEnv    = "TRASH_TEST_MOUNT_NS_CHILD"
 	mountNSTestDirEnv = "TRASH_TEST_MOUNT_NS_DIR"
 )
+
+// requireMountNamespace returns the unshare binary, or skips the test when this machine
+// will not hand out a mount namespace.
+//
+// Looking the binary up is not the question. A process that is already inside a user
+// namespace without CAP_SYS_ADMIN has unshare on PATH and still cannot make a namespace:
+// the kernel answers ENOSPC for a nested user namespace and EPERM for a private mount one.
+// Both mean the same thing for the gate — there is no real mount to make — and this file
+// already decided the answer for that case: a machine that cannot mount leaves the check a
+// skip, never a pass and never a failure. Reaching that decision before the child runs is
+// the same judgement, taken one step earlier and with the kernel's own words in the reason.
+func requireMountNamespace(t *testing.T) string {
+	t.Helper()
+	unshare, err := exec.LookPath("unshare")
+	if err != nil {
+		t.Skipf("unshare is not available: %v", err)
+	}
+	out, err := exec.Command(unshare, "-m", "-r", "true").CombinedOutput()
+	if err != nil {
+		t.Skipf("no mount namespace on this machine (%v): %s",
+			err, strings.TrimSpace(string(out)))
+	}
+	return unshare
+}
 
 // runMountedSubtreeCases is the body of the test inside the private namespace.
 func runMountedSubtreeCases(t *testing.T) {
@@ -306,10 +327,7 @@ func TestBasketOfANestedMountIsInTheNestedFilesystem(t *testing.T) {
 		t.Fatalf("%s is set to something this test did not set: %q",
 			nestedMountEnv, os.Getenv(nestedMountEnv))
 	}
-	unshare, err := exec.LookPath("unshare")
-	if err != nil {
-		t.Skipf("unshare is not available: %v", err)
-	}
+	unshare := requireMountNamespace(t)
 	base, err := os.MkdirTemp("", "trash-ac8n-")
 	if err != nil {
 		t.Fatal(err)

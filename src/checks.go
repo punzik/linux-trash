@@ -186,9 +186,10 @@ func (e *operandError) hiddenByForce() bool {
 	return false
 }
 
-// checkOperand runs the checks of substage 1c1 in their fixed order and returns what
-// the engine needs. allowMounted is --allow-mounted-subtrees (FR-29) and oneFileSystem
-// is --one-file-system, which only changes the wording of the same refusal (FR-15).
+// checkOperand runs the checks of substage 1c1 and FR-4 in their fixed order and returns
+// what the engine needs. pol is the per-run set of options these checks consult
+// (checkPolicy): --allow-mounted-subtrees and --one-file-system for FR-29, -r and the two
+// --preserve-root questions for FR-4.
 //
 // The order, and why:
 //
@@ -198,14 +199,18 @@ func (e *operandError) hiddenByForce() bool {
 //     final symlink);
 //  3. FR-22 pseudo-filesystem — the answer that needs no writes and explains a
 //     "read-only file system" that would otherwise come from the rename;
-//  4. FR-23 the operand is a filesystem root;
-//  5. FR-24 the operand is inside a basket;
-//  6. FR-29 mounts inside the operand;
-//  7. FR-21 the object and the chosen root are on different devices.
+//  4. FR-4  the operand resolves to '/' and the run recurses — the failsafe pair, which
+//     FR-23 would otherwise answer with `filesystem root` (AC-7);
+//  5. FR-4  --preserve-root=all and the operand is a mount point — the `skipping` pair,
+//     which FR-23 would otherwise answer the same way;
+//  6. FR-23 the operand is a filesystem root;
+//  7. FR-24 the operand is inside a basket;
+//  8. FR-29 mounts inside the operand;
+//  9. FR-21 the object and the chosen root are on different devices.
 //
 // On any refusal the descriptor is closed and the returned operandRef must not be
 // used.
-func checkOperand(arg string, view *fsView, allowMounted, oneFileSystem bool) (operandRef, error) {
+func checkOperand(arg string, view *fsView, pol checkPolicy) (operandRef, error) {
 	ref := operandRef{arg: arg, dirFD: -1}
 
 	// An empty operand names nothing. Answering it with the process working
@@ -273,6 +278,14 @@ func checkOperand(arg string, view *fsView, allowMounted, oneFileSystem bool) (o
 		ref.close()
 		return ref, err
 	}
+	if err := checkSlashFailsafe(arg, &ref, pol); err != nil {
+		ref.close()
+		return ref, err
+	}
+	if err := checkPreserveRootAll(arg, &ref, pol); err != nil {
+		ref.close()
+		return ref, err
+	}
 	if err := checkNotFileSystemRoot(arg, &ref); err != nil {
 		ref.close()
 		return ref, err
@@ -283,12 +296,12 @@ func checkOperand(arg string, view *fsView, allowMounted, oneFileSystem bool) (o
 	}
 
 	inside, viewErr := view.travelsInside(ref.path)
-	if viewErr == nil && len(inside) > 0 && !allowMounted {
+	if viewErr == nil && len(inside) > 0 && !pol.allowMounted {
 		// FR-29. The first mount point is enough to refuse, and it is the one the
 		// user has to umount or move; the rest are reported by --fsck, not here.
 		reason := fmt.Sprintf("contains mounted directory %s (use --allow-mounted-subtrees)",
 			quoteName(inside[0].mountPoint))
-		if oneFileSystem {
+		if pol.oneFileSystem {
 			// FR-15: --one-file-system is the compatible alias of this policy, and
 			// the user must be told which of the two they hit.
 			reason += " (implied by --one-file-system)"

@@ -200,6 +200,10 @@ type runState struct {
 	stdout io.Writer
 	stderr io.Writer
 	view   *fsView
+	// pol is what the operand checks consult. It is built once per run because two of its
+	// fields are per-run facts rather than per-argument ones: the identity of '/' that
+	// FR-4 compares operands against, and the -r that both FR-4 protections require.
+	pol checkPolicy
 	// prompt is the question channel of FR-12/FR-13 for this run. It belongs to the
 	// state because the answers arrive through one stream: the buffered reader that asks
 	// about the second operand has to be the one that asked about the first, or an
@@ -237,6 +241,12 @@ func newRunState(o *options, stdin io.Reader, stdout, stderr io.Writer) *runStat
 		view:    newFSView(),
 		stamp:   trashTime(),
 		baskets: map[string]*runBasket{},
+		pol: checkPolicy{
+			allowMounted:  o.allowMountedSubtrees,
+			oneFileSystem: o.oneFileSystem,
+			recursive:     o.recursive,
+			preserveAll:   o.preserveRootAll,
+		},
 	}
 }
 
@@ -279,7 +289,7 @@ func (s *runState) basketFor(fsRoot string) (*runBasket, error) {
 // a program-level failure that carries its own wording. errDeclined is neither: it is
 // the answer "no", which FR-13 defines as not being an error.
 func (s *runState) moveOperand(arg string) (string, error) {
-	ref, err := checkOperand(arg, s.view, s.o.allowMountedSubtrees, s.o.oneFileSystem)
+	ref, err := checkOperand(arg, s.view, s.pol)
 	if err != nil {
 		return "", err
 	}

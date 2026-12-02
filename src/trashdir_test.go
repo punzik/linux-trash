@@ -456,11 +456,25 @@ func TestDirForInitHint(t *testing.T) {
 // The path of the basket on the root filesystem is "/.trash", not "//.trash". The
 // string is what the user reads in the refusal of FR-28 and in the -v line, and a
 // leading "//" is implementation-defined in POSIX, so the doubled separator is not a
-// cosmetic difference. The test runs as an unprivileged user, for whom creating /.trash
-// is supposed to fail; the point is the path inside that failure.
+// cosmetic difference.
+//
+// The string is read from the same expression openTrashDirs builds, and the refusal is
+// only read where creating it cannot succeed. Reading it out of a refusal alone — which is
+// what the first version did — is a litter machine on any host where / is writable by the
+// user (containers, this sandbox): openTrashDirs("/") creates /.trash/<uid> and leaves it
+// there, which is a basket at the root of somebody's filesystem made by a test (finding 3
+// of the 2d review, and the reason the hygiene line of the gate now names / as well).
 func TestBasketPathOfTheFilesystemRootHasNoDoubleSlash(t *testing.T) {
+	if got := cleanMountPath(joinOperandPath("/", trashDirName)); got != "/.trash" {
+		t.Errorf("the basket of / is %q, want %q", got, "/.trash")
+	}
+
 	if os.Geteuid() == 0 {
 		t.Skip("root can create /.trash, and the refusal is the thing being read here")
+	}
+	if faccessWritable(atFDCWD, "/") == nil {
+		t.Skip("/ is writable here: reading the refusal would create /.trash, and a test " +
+			"must not leave a basket at the root of the machine")
 	}
 	_, err := openTrashDirs("/")
 	if err == nil {

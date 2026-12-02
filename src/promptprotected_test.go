@@ -49,7 +49,7 @@ func TestWriteProtectedIsAboutWriting(t *testing.T) {
 			t.Fatalf("%s: chmod: %v", tc.name, err)
 		}
 
-		ref, err := checkOperand(path, newFSView(), false, false)
+		ref, err := checkOperand(path, newFSView(), checkPolicy{})
 		if err != nil {
 			t.Fatalf("%s: checkOperand: %v", tc.name, err)
 		}
@@ -75,7 +75,7 @@ func TestSymlinkIsNeverWriteProtected(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	targetRef, err := checkOperand(target, newFSView(), false, false)
+	targetRef, err := checkOperand(target, newFSView(), checkPolicy{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestSymlinkIsNeverWriteProtected(t *testing.T) {
 		t.Fatal("the target of the link is not write-protected: the case proves nothing")
 	}
 
-	linkRef, err := checkOperand(link, newFSView(), false, false)
+	linkRef, err := checkOperand(link, newFSView(), checkPolicy{})
 	if err != nil {
 		t.Fatal(err)
 	}

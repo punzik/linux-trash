@@ -42,6 +42,46 @@ func newUsageError(format string, a ...any) error {
 	return &usageError{msg: fmt.Sprintf(format, a...)}
 }
 
+// bareError is a diagnostic that stands alone. rm prints these with
+// error(EXIT_FAILURE, 0, ...): one line with the program name, then exit — the try-help
+// line belongs to usage(), which this path never reaches. Refusing the *value* of
+// --preserve-root is the case that brought it (FR-4: `unrecognized --preserve-root
+// argument: 'nope'`, measured against rm 9.11 and recorded in the corpus as
+// preserve-root-bad-arg), and a failed stat of '/' is the second (FR-4).
+//
+// The name says what the type is for rather than "an error with no hint": several of the
+// other error types have no hint either, and would match such a name by accident.
+type bareError struct {
+	msg string
+}
+
+func (e *bareError) Error() string { return e.msg }
+
+func newBareError(format string, a ...any) error {
+	return &bareError{msg: fmt.Sprintf(format, a...)}
+}
+
+// multiDiag is an error the program prints as more than one prefixed line. FR-4's two
+// refusals are the only ones: rm prints each of them with two error() calls, so the
+// second line carries the program name too. That is also why the lines travel as a list
+// instead of one message with a newline in it — a newline would put the second line on
+// stderr without the prefix, and FR-6 asks for the prefix on every diagnostic.
+type multiDiag interface {
+	error
+	diagnostics() []string
+}
+
+// errorLines is what runOperands and reportError print for err: one line for an ordinary
+// error, the pair for a multiDiag. Printing err.Error() directly would silently drop the
+// second line of the pair, so the loop goes through this.
+func errorLines(err error) []string {
+	var md multiDiag
+	if errors.As(err, &md) {
+		return md.diagnostics()
+	}
+	return []string{err.Error()}
+}
+
 // argmatchError is a refused *value* of an option, where usageError is a refused option
 // *name*. The difference is not cosmetic: the two carry different extra lines, and one of
 // them is a line this error must not carry.
@@ -110,7 +150,9 @@ func diagf(w io.Writer, format string, a ...any) {
 //	Try 'trash ./-foo' to remove the file '-foo'.
 //	Try 'trash --help' for more information.
 func reportError(err error, stderr io.Writer) int {
-	diagf(stderr, "%v", err)
+	for _, line := range errorLines(err) {
+		diagf(stderr, "%s", line)
+	}
 	var am *argmatchError
 	if errors.As(err, &am) {
 		// Between the message and the try-help line, where argmatch prints it.
@@ -122,10 +164,21 @@ func reportError(err error, stderr io.Writer) int {
 	if errors.As(err, &ue) && ue.hint != "" {
 		fmt.Fprintln(stderr, ue.hint)
 	}
-	if !errors.Is(err, errNotImplemented) {
+	if !standsAlone(err) {
 		fmt.Fprintln(stderr, tryHelp)
 	}
 	return exitFailure
+}
+
+// standsAlone reports whether err is a diagnostic that rm prints with error() rather than
+// through usage(), which is the difference that decides whether the try-help line follows:
+// the not-implemented report, and the bare refusals of FR-4 (an unrecognized
+// --preserve-root argument, a '/' that cannot be stat'ed). Corpus: preserve-root-bad-arg
+// records the single line, and the parity harness compares the number of lines, so this
+// rule is what the golden bytes of that case say it must be.
+func standsAlone(err error) bool {
+	var be *bareError
+	return errors.As(err, &be) || errors.Is(err, errNotImplemented)
 }
 
 // errnoReason renders an errno the way the C library does, which is the text the oracle

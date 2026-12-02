@@ -164,9 +164,34 @@ rm-опции и расширения делит первым вхождение
 
 Операнд, у которого `st_dev` != `st_dev` родителя, — точка монтирования, и сегодня её
 уже отклоняет FR-23 («filesystem root»). AC-7 требует при `=all` другого текста, значит
-проверка `=all` стоит **до** FR-22/FR-23. Силу имеет для каталога и только при `-r`
+проверка `=all` стоит **до** FR-23. Силу имеет для каталога и только при `-r`
 (п. 5 замеров; без `-r` каталог отсекает FR-9). Отличие от GNU в вложенных
 монтированиях (GNU смотрит только верхний операнд) уже записано в X-4.
+
+**Порядок относительно FR-22 — решено против плана (2d).** План ставил `=all` до FR-22;
+код ставит его после FR-22, перед FR-23. Причина: FR-22 отвечает на вопрос «что это за
+файловая система», ответ не зависит от устройств и ни на что не ссылается; для
+`--preserve-root=all -r /proc` он говорит «эта ФС не поддерживается», что полезнее, чем
+«на другом устройстве», и отказывает в обоих случаях с exit 1. У `rm` выбора нет —
+псевдо-ФС он не знает — поэтому корпуса под порядком нет и порядок наш; он записан в
+комментарии `checkSlashFailsafe`, там же, где граница с FR-23 (X-26).
+
+**Родитель — это и есть каталог, который проверки держат открытым.** `splitOperand` кладёт
+его в `dirFD`: для операнда `/nix/store/foo` это `/nix/store`, для `/nix/store` — `/`, для
+`/nix/store/` — тоже `/` (конечный слэш снимается, последним компонентом остаётся `store`).
+Сравнение `st_dev` операнда с `st_dev` этого дескриптора — ровно та пара, которую `rm`
+строит из `lstat(xname + "/..")` (`remove.c:491`); второго прохода по пути нет, вставить
+переименование между двумя чтениями некуда (FR-33).
+
+Здесь раунд 2 ревью нашёл ошибку первого варианта: он брал `fstatAt(dirFD, "..")`, то есть
+каталог **над** родителем. Различие видно только на операнде, который лежит внутри точки
+монтирования, но сам ею не является: на этой машине `/tmp/<каталог>` — то же устройство, что
+`/tmp`, и над `/tmp` лежит `/` с другим; первый вариант отказывал (`rm` на том же операнде
+молча удаляет — замер 11), живой прогон 2d этого случая не содержал, а корпусные scratch-
+кейсы лежат на два уровня ниже `/tmp`, где родитель и дед совпадают. Правка — `fstatFD(dirFD)`;
+различающий тест — `TestPreserveRootAllLooksInsideAMountPointComparesTheParent` (мутация m6).
+Для операнда `/` дескриптор — сам `/`, сравнение даёт «то же устройство», и `=all` молчит:
+`/` сторожит failsafe, о чём и говорит комментарий `remove.c:486`.
 
 ### 2.5 `--dry-run` — как считать «выбор имени», не пишя на диск
 
@@ -274,7 +299,7 @@ Gate: AC-6 целиком, кроме root-only; корпус `once-one`, `once-
 (кейс `interactive-bad-when` передаёт полное имя значения), проверяют его негативные
 тесты `TestInteractiveWhenIsMatchedWhole` и `TestInteractiveEmptyValueIsAmbiguous`.
 
-### 2d — корень: `--preserve-root[=all]`, `--no-preserve-root` (AC-7)
+### 2d — корень: `--preserve-root[=all]`, `--no-preserve-root` (AC-7) — закрыта PASS'ом раунда 3
 
 Разбор (`=all`, чужое значение → одна строка без try-help; сокращение
 `--no-preserve-root` → общий `unrecognized option`, по 2.6), failsafe `/` при `-r` с
@@ -282,9 +307,77 @@ Gate: AC-6 целиком, кроме root-only; корпус `once-one`, `once-
 
 Gate: AC-7; корпус `preserve-root-bad-arg` — один, не два: `no-preserve-root-abbrev`
 сравнивается с 2a по правилу `R-X25` и в списке ожидания не стоял (замер дерева
-`stage-2b`: семь ожидающих — шесть кейсов 2c и этот); живой `=all`-прогон в
-`unshare -m -r` с выводом в этом документе; AC-11 без регресса; списка ожидания нет —
-**118/118**.
+`stage-2b`: семь ожидающих — шесть кейсов 2c и этот); живой `=all`-прогон с выводом в
+этом документе — на реальной точке монтирования этой машины (вариант с `unshare -m -r`
+здесь недоступен: вложенные user namespaces запрещены, см. отчёт 2d); AC-11 без
+регресса; списка ожидания нет — **118/118**.
+
+Замеры 2d, добавленные к §1 (rm 9.11, stdin /dev/null, 2026-12-02; скрипт
+`work/2d-rmprobe/all-mounts.sh`, gitignored) — на них опираются код и X-26. Операнды —
+только точки монтирования на **read-only** разделах этой песочницы (`/nix/store`,
+`/etc/hosts`) и scratch в `/tmp`: read-only суперблок даёт `EROFS` на unlink/rmdir/rename
+раньше любой проверки прав, поэтому замер не мог ничего сломать даже если бы проверяемая
+ветка не сработала; предикат (`st_dev` операнда ↔ `st_dev` родителя) печатается перед
+каждым кейсом.
+
+1. `--preserve-root=all -r /nix/store` → `skipping '/nix/store', since it's on a
+   different device` + `and --preserve-root=all is in effect`, **exit 1** — подтверждает
+   §1 п. 5 на другой таблице монтирования и другой песочницей.
+2. `--preserve-root=all -r //nix/store` → имя в сообщении `'//nix/store'`: fts печатает
+   аргумент как набрано. Отсюда форма `(same as '/')` у failsafe: суффикс решается по
+   тексту операнда, и `trash -r //` обязан дать его же.
+3. `--preserve-root=all -r /nix/store/` → `skipping '/nix/store/'`; у написания
+   `/nix/store//` fts схлопывает конечный слэш (`'/nix/store/'`). Наш текст — набранный,
+   как и в FR-5 (X-10 того же класса); кейса в корпусе нет.
+4. `--preserve-root=all /nix/store` (без `-r`) → `cannot remove '/nix/store': Is a
+   directory`: проверки `=all` нет, она внутри рекурсивной ветки каталога.
+5. `--preserve-root=all /etc/hosts` (файл, который сам является точкой монтирования на
+   своём устройстве) → `cannot remove '/etc/hosts': Device or resource busy`, строки
+   `skipping` нет: файлы проверка не смотрит.
+6. `--preserve-root=all -r <scratch/dir>` и `--preserve-root=all <scratch/file>`, где
+   устройство совпадает с родителем → exit 0, объекты удалены: опция молчит, когда
+   устройства не меняются.
+7. `--preserve-root=ALL`, `=`, `=nope`, `=all=x` → `unrecognized --preserve-root
+   argument: '<x>'`, **одна строка, без try-help**, exit 1. Значение котируется как имя;
+   `all=x` — это значение `all=x` (getopt делит по первому `=`).
+8. `--no-preserve-root=x` → `option '--no-preserve-root' doesn't allow an argument` +
+   try-help: отказ по имени опции, а не по значению — эти два различаются строкой
+   try-help.
+9. Четыре повтора `--preserve-root=all` рядом с `--preserve-root` и
+   `--no-preserve-root` на `-r /nix/store` (`=all` первой, `=all` второй, после
+   `--preserve-root`, после `--no-preserve-root --preserve-root`) — всегда пара `=all`,
+   exit 1: `preserve_root` и `x.preserve_all_root` независимы, и ни одна опция второе
+   поле не сбрасывает.
+
+10. Разбор `--preserve-root=all` не зависит от того, откуда его запустили: из cwd на другом
+    разделе (`/`, dev 110) `rm --preserve-root=all -r /tmp/2d-cwdprobe/plain` (операнд и
+    родитель — dev 111) **не** отказывает, exit 0. Это ответ на сомнение ревью 2d, что
+    `remove.c` сравнивает с родителем устройство cwd (`fts->fts_dev`), а не устройства
+    операнда: сравнивает операнд, и наша формулировка FR-4 («операнд на устройстве,
+    отличном от устройства его родителя») ему не противоречит.
+
+11. Сравнение `=all` берёт операнд и **каталог над ним**, а не каталог над тем каталогом.
+    Операнд `/tmp/2d-parent/a` (родитель `/tmp` — dev 111, тот же, что у операнда; над
+    `/tmp` лежит `/` — dev 110): `rm --preserve-root=all -r /tmp/2d-parent/a` молча удалил,
+    exit 0. Операнд той же формы первая сборка `trash` отказывала (`skipping …, since it's
+    on a different device`), потому что `fstatAt(dirFD, "..")` берёт деда; после правки
+    живой прогон дал exit 0 с переносом в корзину, `/tmp` как операнд по-прежнему даёт пару
+    `=all` (exit 1), а `-r /tmp` без опции — строку FR-23. Здесь `/tmp` — отдельный раздел,
+    поэтому случай различим; там, где временный каталог не является точкой монтирования,
+    тест помечен пропуском, а не тихой зелёной проверкой.
+
+Чего измерить здесь не удалось. Кейсов `rm -r /`, `rm -r //` и
+`rm --no-preserve-root -r /` rig не собрал: чтобы запускать `rm -r` против `/`, нужно
+сделать удаление невозможным конструктивно (remount всех mounted в read-only и проверка
+`W_OK`), а это требует mount namespace — `unshare -m` отвечает EPERM, `unshare -U`
+отвечает ENOSPC, потому что процесс уже внутри user namespace без CAP_SYS_ADMIN
+(`proc/self/uid_map` одна строка, `CapEff=0`). Rig
+(`work/2d-rmprobe/ro-root.sh`) написан и **не запускался**: запускать `rm -r /` «на всякий
+случай, surely отказывает» — ровно то, что запрещает AGENTS. Тексты взяты из
+`gl/lib/root-dev-ino.h:33-45` (оттуда же их берёт установленная сборка 9.11) и из
+§8/AC-7, а наша сторона этих случаев закреплена тестами:
+`TestRecursiveRootOperandGetsTheFailsafe`, `TestNoPreserveRootKeepsTheRefusalOfFR23`,
+`TestFailsafePairTextIsThePairOfGnulib`.
 
 ### 2e — `--dry-run` (FR-38; AC-25)
 
@@ -327,7 +420,11 @@ bash scripts/baseline.sh                   — 118 кейсов, git status test
 bash scripts/portbuild.sh                  — amd64, arm64, riscv64
 python3 scripts/docrefs.py                 — 0 FAIL
 wc -l src/*.go                             — ни одного файла > 500 строк (NFR-9)
-ls -A /tmp /dev/shm /srv/np /var/tmp | grep -e '^trash-ac' -e '^\.trash$'  — пусто
+ls -A / /tmp /dev/shm /srv/np /var/tmp | grep -e '^trash-ac' -e '^\.trash$'  — пусто
+         (`/` — с 2d: тест 1c умел создавать `/.trash` на машине, где `/` доступна
+         на запись, а hygiene-строка без `/` этого не видела; находка 3 ревью 2d.
+         `/var/tmp` на машине ревью 2d нет — `ls` печатает ошибку в stderr, grep её
+         отсекает, список от этого не меняется)
 go test ./src/ -run TestAC3ParityCorpus -v -count=1  — 111 кейсов PASS, 7 SKIP,
          напечатанный список ожидания и счётчик правил (с 2d — 118 PASS, 0 SKIP)
 ```
@@ -601,3 +698,236 @@ root-only-половины (`AC-6 под root` из списка root-only); `-I
 `runState.onceQuestion`: `stopped()` даёт 130, ответ «нет» — 0. Ревьюер нашёл это первым
 (раунд 1, major 1): до правки Ctrl-C на этом одном вопросе выходил 0, и скрипт читал
 прерванный прогон как успех. Замер `rm` на тех же аргументах — смерть по SIGINT.
+
+### 2d — корень: `--preserve-root[=all]`, `--no-preserve-root` — отчёт
+
+**Код.** `src/root.go` (новый, 178 строк) — `devIno`, `slashDevIno`, `checkPolicy`,
+`rootRefusal` с двумя конструкторами, `enableRootFailsafe`, `checkSlashFailsafe`,
+`checkPreserveRootAll`. `src/checks.go` — `checkOperand` вместо двух позиционных булевых
+принимает `checkPolicy` (его собирает `runState.pol`), порядок проверок дополнен двумя
+новыми: после FR-22, перед FR-23. `src/cli.go` — `--preserve-root` и `--no-preserve-root`
+в `apply`: первая пишет `preserveRoot`, вторая только сбрасывает её, `=all` пишет
+`preserveRootAll` и не сбрасывается ничем (замер 9); обе опции вышли из
+`implementedOptions`. `src/messages.go` — `bareError` (одна строка, без try-help),
+`multiDiag` + `errorLines` (двухстрочные отказы), `standsAlone` решает, печатать ли
+try-help. `src/main.go` — `removeMode` вызывает `enableRootFailsafe` после `missing
+operand` и до вопроса `-I`, `runOperands` печатает через `errorLines`.
+
+**Решение до кода — X-26 (rev.25).** Пара строк failsafe печатается только когда операнд
+разрешается в `/` **и** задан `-r`; всё остальное (`/srv/np`, `/` без `-r`, `/` с `-d`,
+`/` после `--no-preserve-root`) отвечает `filesystem root` по FR-23. Правка шла в
+спецификацию раньше кода по той причине, какой её нашёл бы ревьюер: AC-7 требует пары
+строк для `-r /`, FR-23 требует `filesystem root` для корня раздела, а `rm` не защищает
+ничего, кроме `/`, — без записи этап 2f сверял бы README §11 с текстом, который не
+описывает собранный отказ. Про вторую строку: `--no-preserve-root` у `trash` ничего не
+выключает (X-5), поэтому вторая строка «use --no-preserve-root to override this failsafe»
+обещала бы то, чего флаг не делает.
+
+**Замеры.** Сняты в блок 2d плана (§3) и там же перечислены по пунктам; здесь — только
+два вывода, которые поехали по ним. Кейс 1 противоречит прежнему прочтению FR-4 («в GNU
+это warning+skip»): у `rm` эта ветка возвращает `RM_ERROR`, то есть exit 1, как у нас, —
+отличие осталось только во вложенных точках монтирования, оно в X-4, и ссылку в FR-4
+правит rev.25. Кейс 2 решает форму `(same as '/')`: раз fts печатает аргумент как
+набрано, то же право на суффикс имеет написание операнда у `trash` (спеллинг `dir//` у
+`rm` схлопывается — отличие того же класса, что X-10, кейса в корпусе нет). Кейсы `/`
+здесь не замерались и почему — в том же блоке; наша сторона этих случаев закреплена
+тестами.
+
+**Живой `=all`-прогон** (этап 2 требует вывод, а не только юниты). Точки монтирования
+этой машины; безопасность — та же, что у тестов: точка монтирования есть корень
+файловой системы, FR-23 отказывает до открытия корзины, а `/nix/store` и `/etc/*` сюда
+смонтированы read-only.
+
+```
+$ trash -r /                          trash: it is dangerous to operate recursively on '/'
+                                      trash: use --no-preserve-root to override this failsafe   (exit 1)
+$ trash --no-preserve-root -r /       trash: cannot move '/': filesystem root                    (exit 1)
+$ trash --preserve-root=all -r /nix/store
+                                      trash: skipping '/nix/store', since it's on a different device
+                                      trash: and --preserve-root=all is in effect                (exit 1)
+$ trash --preserve-root=all -r /dev/pts     — та же пара, exit 1 (devpts не в закрытом списке FR-22)
+$ trash --preserve-root=all --no-preserve-root -r /dev/pts  — та же пара, exit 1 (замер 9)
+$ trash --preserve-root=all /dev/pts  trash: cannot move '/dev/pts': filesystem root             (exit 1)
+$ trash --preserve-root=all -r //nix/store  — '//nix/store', как набрано
+$ trash --preserve-root=nope f        trash: unrecognized --preserve-root argument: 'nope'       (exit 1, одна строка)
+```
+
+Ни `/nix/.trash`, ни `/dev/.trash`, ни `/tmp/.trash` не появились (отказ случается до
+корзины); hygiene-строка gate со `/` показывает только `/.trash` — остаток теста 1c до его
+правки, об этом ниже.
+
+**Тесты.** `src/root_test.go` (262 строки) и `src/rootall_test.go` (259 строк; разделение
+по лимиту NFR-9 — см. ниже): тексты обеих пар, `errorLines` про два
+prefixed-элемента, пара на `/` (AC-7), `filesystem root` после `--no-preserve-root`
+(X-26), отсутствие пары без `-r` и с `-d`, работа механизма на scratch-«корне»
+(`devIno` вместо текста — то, что без bind mount не проверить на `/`), `=all` на реальной
+точке монтирования с проверкой предиката и skip без него, `=all` молчит без `-r` и на
+файле, обычный каталог проходит, отказ по значению — одна строка, четыре значения, и
+операнда в тексте нет. Разбор: `TestPreserveRootOptionsMoveTwoFields` (девять повторов,
+взяты из замера 10), `TestPreserveRootBadArgumentIsABareRefusal`,
+`TestNoPreserveRootTakesNoArgument`. Из `TestParseArgsRefusesUnimplemented` сняты две
+строки: опции реализованы.
+
+**Два теста изменены не по 2d, а чтобы suite не врал на этой машине** (вне номинального
+объёма подэтапа — вынесено сюда, чтобы ревьюер видел правку отдельно):
+
+- `sectionRootOperand` (`gatestage1_test.go`): AC-10 больше не верит, что `/srv/np` —
+  корень раздела; кандидат выбирается по признаку «устройство отличается от устройства
+  родителя» из `/srv/np`, `/tmp`, `/` — иначе skip. Здесь `/srv/np` — обычный каталог
+  tmpfs, а репозиторий примонтирован внутри него, и тест красным считал дефект таблицы
+  монтирования, а не программы.
+- `requireMountNamespace` (`mountns_test.go`): skip, если `unshare` есть на PATH, а
+  namespace machine не даёт. Файл уже был согласен, что «AC-11 без реального монтирования
+  — это skip, не pass»; раньше это решение принималось внутри ребёнка и до ENOSPC не
+  доходило — ребёнок падал, и gate краснел по причине окружения.
+
+Обе правки воспроизводились на HEAD (`git worktree` чистого дерева): три падения
+(`filesystem root`, два namespace-теста) были красными до 2d.
+
+**Gate.** gofmt — пусто; vet — чисто; build — ok; `go test -count=1` — ok, 10.8 с;
+`-count=2` — ok, 20.3 с; `CC=clang go test -race -count=1` — ok, 35.6 с;
+`baseline.sh` — 118 кейсов, 0 skipped, `git status testdata` — пусто; `portbuild.sh` —
+amd64, arm64, riscv64, static; `docrefs.py` — 0 FAIL; `wc -l src/*.go` — максимум 499
+(`unlinkguard_test.go`), `checks.go` 468, новое — 178, 262 и 259; hygiene-строка — со `/`
+она НЕ пуста: показывает `/.trash`, оставленный тестом 1c до его правки (пустой,
+`index.jsonl` нет). Не удалён сознательно: `.trash` — данные пользователя (NFR-4), и
+правило не разрешает трогать корзины руками; решение об удалении — за пользователем. `TestAC3ParityCorpus` — **118 PASS, 0 SKIP**, список ожидания пустой (первый раз
+за этап), правила: `R-name` 25, `R-verbose` 79, `R-move` 7, `R-help` 5, `R-X10` 3,
+`R-X25` 1. AC-11 без регресса (синтетический tests + namespace-тесты, последние — skip
+выше).
+
+**Что остаётся после 2d.** (1) Доказательства, которым нужен namespace: живой `=all` на
+*записываемом* монтировании (кейс 6 у `rm` здесь — scratch на tmpfs, а не отдельный
+раздел), AC-11/AC-8 на реальных монтированиях, и половина AC-6/AC-12 под root — этап 4
+списком root-only. (2) Утверждение X-3 «у GNU `--one-file-system` даёт exit 0» этим
+подэтапом не проверено: нужен записываемый mount внутри операнда, а его здесь не
+создать; по `remove.c:556-564` ветка возвращает `RM_ERROR`, то есть 1, — проверять на
+машине с namespaces. (3) Ветка `failed to get attributes of '/'` в `enableRootFailsafe`
+тестом не достижима (нужен `/`, недоступный для stat), оставлена как защитная — текст
+взята из `rm.c:366-372`.
+
+**Раунд 1 ревью — FAIL, исправлено.** Ревьюер (subagent, `general`) снял gate сам и принёс
+одну blocker-находку про мои же тесты и один major про текст спецификации; кроме них —
+две minor и три note. По порядку:
+
+1. **blocker, NFR-4.** `TestRootWithoutRecursiveIsNotTheFailsafesCase` содержал случай
+   `{"-r", "-d", "/srv"}`: рекурсивный прогон по настоящему `/srv`, где из утверждений
+   было только «в stderr нет строки failsafe». На этой машине случай отказал по FR-29 —
+   потому что внутри `/srv` примонтирован репозиторий; на машине, где `/srv` — обычный
+   каталог, тот же код перенёс бы его в `/.trash` (проверено на scratch: `trash -r -d
+   <dir>` → exit 0, объект в корзине). Случай убран, тест проверяет только написания `/`
+   (их отказывает FR-23 до корзины) и `-d`-форму на scratch-«корне» через
+   `checkOperand`. Правка убрала и второй риск того же теста: он больше не печатает
+   «отсутствует пара строк», не проверив, что отказ вообще был — теперь ожидаемая строка
+   стоит в утверждении. Тот же принцип записан в комментарии
+   `TestPreserveRootAllRefusesAMountPoint`: реальная точка монтирования называется там,
+   где отказ гарантирует FR-23, а не проверяемая проверка.
+2. **major, AC-7.** Я вписал в AC-7 (rev.25) случай «`--preserve-root=all <mountpoint>`
+   без `-r` → `Is a directory» — это текст `rm`, а у `trash` на mount point отвечает
+   FR-23 (`filesystem root`), потому что в нашей модели всякая точка монтирования есть
+   корень раздела. AC-7 (rev.26) переформулирован: без `-r` опция молчит, а текст отказа
+   даёт тот, который предписан операнду без `-r` (FR-23 / FR-9). Код не менялся.
+3. **minor, hygiene.** Строка gate не смотрела в `/`, а тест 1c
+   `TestBasketPathOfTheFilesystemRootHasNoDoubleSlash` на машине с доступной на запись
+   `/` создавал `/.trash/<uid>` — корзину вне scratch. Тест читает обещание из строки
+   (`joinOperandPath` + `cleanMountPath`), а отказ читает только там, где создание
+   невозможно; в gate добавлен `/`. Остаток `/.trash` (пустой, `index.jsonl` нет),
+   оставленный предыдущими прогонами, намеренно не удалён: `.trash` — данные пользователя
+   (NFR-4), и удалять его руками не входит в объём подэтапа.
+4. **minor, §11.** X-20 осталась со старой формой: «`trash` — отказ про корень файловой
+   системы» про `-i -r /`. После 2d там печатается пара failsafe; строка исправлена
+   (rev.26) и ведёт ссылку на X-26, а не на X-13.
+5. **notes, закрынные тестами.** Порядок FR-22 → `=all` (мутация m18: перенос проверки
+   перед FR-22 оставлял suite зелёным) — `TestPseudoFilesystemAnswersBeforePreserveAll`;
+   страж «только каталог» (m5: файловый кейс брал файл с тем же устройством, что
+   родитель, и страж ему был безразличен) — `mountPointFile` +
+   `TestPreserveRootAllLooksAtDirectoriesOnly`; «`-f` не прячет пару» (m20) —
+   `TestForceDoesNotHideTheRootRefusals`; вторая половина `standsAlone`, про
+   `errNotImplemented` (m21: `--dry-run f` начинал печатать try-help) —
+   `TestNotImplementedStandsAlone`.
+6. **notes, оставленные как есть.** Перенос `enableRootFailsafe` после вопроса `-I`
+   заметен только на ветке `failed to get attributes of '/'`, которая здесь недостижима;
+   m13-живой (файл, который сам является точкой монтирования) проверяется вызовом
+   `checkOperand`, без запуска движка.
+
+Отдельно стоит замер 10 (выше): ревьюер предположил, что `remove.c` сравнивает с
+родителем устройство cwd, а не устройства операнда, и что отсюда может быть отличие от
+нас. Замер этого не подтвердил, и формулировка FR-4 останется как есть.
+
+**Раунд 2 ревью — FAIL, исправлено.** Ревьюер (subagent, `general`) заново снял gate и
+принёс blocker, который мои же тесты пропускали, плюс minor и две note.
+
+1. **blocker, FR-4.** `checkPreserveRootAll` читал родителя как `fstatAt(ref.dirFD, "..")`,
+   а `ref.dirFD` — это и есть каталог **над операндом** (`splitOperand` кладёт его туда);
+   шаг на `..` поднимал ещё на уровень, и операнд, который лежит внутри точки монтирования,
+   но сам ею не является, сравнивался с устройством *над* этой точкой. На этой машине
+   `/tmp/<каталог>`: родитель `/tmp` — dev 111, тот же, что у операнда; над `/tmp` — `/`,
+   dev 110. Первый вариант отказывал (`rm` на том же операнде молча удаляет — замер 11),
+   то есть `--preserve-root=all` ломал любое рекурсивное удаление внутри отдельного раздела.
+   Потери данных нет (отказ консервативный), но FR-4 выполнялся неверно.
+   **Почему suite был зелёным:** `mountPointOperand` отбирает кандидатов по правильному
+   признаку, но кейсы, которые реально что-то утверждали, лежали либо на два уровня ниже
+   `/tmp` (родитель и дед совпадают), либо были самими точками монтирования (отказывают при
+   обеих семантиках). Различающего операнда в suite не было — тест, который не может
+   покраснеть, и есть «враньё вместо проверки». Правка: `fstatFD(ref.dirFD)`; различающий
+   тест — `TestPreserveRootAllLooksInsideAMountPointComparesTheParent` (m6 краснеет).
+2. **minor, AC-7.** Кейс «`-r <корень раздела>` без `=all` → строка FR-23» существовал
+   только в комментарии: проверяющих его тестов не было. Добавлен
+   `TestRecursiveRefusalOfASectionRootIsTheSharedLine` (тот же безопасный операнд: FR-23
+   отвечает до всякого rename).
+3. **note.** Отказ «не удалось прочитать родительский каталог` отличался от `rm` и не был
+   записан в §11; после правки он недостижим (desкриптор открыт нами), текст оставлен как
+   форма защиты от EBADF.
+4. **note.** Комментарий `standsAlone` отъехал от функции из-за пустой строки — убран.
+
+**Реестр мутаций 2d.** Первый вариант скрипта реестра содержал тот же класс ошибки, что и
+находка 1: путь подавался относительным, python правил **рабочее дерево**, а тесты
+запускались в нетронутой копии — «пойманные» мутации ничего не поймали бы, а часть дерева
+оказалась промутирована. Дерево восстановлено детерминированными обратными заменами
+(`work/2d-rmprobe/reverse-mutations.py`, каждая шагом сверяет число вхождений), после чего
+сборка, `go vet` и suite снова зелёные, а `fstatFD(ref.dirFD)` на месте. Скрипт переписан:
+патч применяется внутри `/tmp/mut2d`, сборки помечаются отдельно от пойманных мутаций,
+неприменившийся патч — как NO-OP, а не как успех. Полный прогон —
+`bash work/2d-rmprobe/ledger.sh` (24 мутации, все пойманы):
+
+| id | мутация | кто краснеет |
+| --- | --- | --- |
+| m1 | вызов `=all` убран | `TestPreserveRootAllRefusesAMountPoint` |
+| m2 | сравнение устройств не срабатывает | `TestPreserveRootAllRefusesAMountPoint` |
+| m3 | сравнение всегда срабатывает | `TestPreserveRootAllPassesAnOrdinaryDirectory` |
+| m4 | `=all` не требует `-r` | `TestPreserveRootAllNeedsRecursiveAndADirectory` |
+| m5 | страж «только каталог» убран | `TestPreserveRootAllLooksAtDirectoriesOnly` |
+| m6 | родитель читается на уровень выше | `TestPreserveRootAllLooksInsideAMountPointComparesTheParent` |
+| m7 | `=all` смотрит без `-r` и без опции | `TestCheckOperandRefusesFileSystemRoot` |
+| m8 | failsafe никогда не срабатывает | `TestRecursiveRootOperandGetsTheFailsafe` |
+| m9 | идентичность `/` по одному `st_dev` | `TestFailsafeIsDecidedByDeviceAndInodeNotByText` |
+| m10 | failsafe срабатывает без `-r` | `TestRootWithoutRecursiveIsNotTheFailsafesCase` |
+| m11 | `--no-preserve-root` не снимает пару | `TestNoPreserveRootKeepsTheRefusalOfFR23` |
+| m12 | идентичность `/` не запоминается | `TestRecursiveRootOperandGetsTheFailsafe` |
+| m13 | вторая строка failsafe переписана | `TestFailsafePairTextIsThePairOfGnulib` |
+| m14 | причина FR-23 переписана | `TestFilesystemRootAndBasketOperandsRefuse` |
+| m15 | причина `=all` переписана | `TestPreserveRootAllRefusesAMountPoint` |
+| m16 | пара `=all` схлопнута в одну строку | `TestPreserveRootAllRefusesAMountPoint` |
+| m17 | отказ на плохом значении растит try-help | `TestPreserveRootBadArgumentIsABareRefusal` |
+| m18 | `=all` перенесён перед FR-22 | `TestPseudoFilesystemAnswersBeforePreserveAll` |
+| m19 | `=all` перенесён после FR-23 | `TestPreserveRootAllRefusesAMountPoint` |
+| m20 | `-f` прячет пару failsafe | `TestForceDoesNotHideTheRootRefusals` |
+| m21 | отчёт «не реализовано» растит try-help | `TestNotImplementedStandsAlone` |
+| m22 | `=all` не попадает в политику | `TestPreserveRootAllRefusesAMountPoint` |
+| m23 | `-r` не попадает в политику | `TestRecursiveRootOperandGetsTheFailsafe` |
+| m24 | `--no-preserve-root` сбрасывает `=all` | `TestPreserveRootOptionsMoveTwoFields` |
+
+`root_test.go` после добавленных тестов стал 511 строк и упёрся в лимит NFR-9, который
+сам же suite и проверяет; половина про `=all` вынесена в `root_test` → `rootall_test.go`
+(262 и 259 строк), набор тестового дерева после разделения — те же 22 функции, без
+дублей и потерь.
+
+**Раунд 3 — PASS.** notes закрыты в том же дне: `root.go` в отчёте названCorrectly (178
+строк), комментарий `TestNotImplementedStandsAlone` ведёт ссылку на m21, отсутствие
+`/var/tmp` оговорено в gate-строке §5. Числа gate сняты после всех правок: `gofmt -l src` —
+пусто; `go vet ./src` — чисто; `go build -o trash ./src` — ok; `go test ./src/ -count=1` —
+ok (10.9 с); `-count=2 -shuffle=on` — ok (20.1 с); `CC=clang go test -race -count=1` — ok
+(36.7 с); `baseline.sh` — 118 кейсов, 0 skipped, `git status testdata` — пусто;
+`portbuild.sh` — amd64, arm64, riscv64, static; `docrefs.py` — 0 FAIL; `wc -l src/*.go` —
+максимум 499; `TestAC3ParityCorpus` — 118/118, список ожидания пуст; hygiene — только
+`/.trash` (см. выше). Тот же набор своими руками снял и ревьюер; расхождений нет.

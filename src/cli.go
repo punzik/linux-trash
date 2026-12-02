@@ -309,6 +309,8 @@ var implementedOptions = map[string]bool{
 	"-v":                       true,
 	"--fail-fast":              true, // FR-36, the loop stops on the first error
 	"--one-file-system":        true, // FR-15
+	"--preserve-root":          true, // FR-4, the failsafe pair and the =all refusal
+	"--no-preserve-root":       true, // FR-4, D-13: parsed and deliberately without effect
 	"--allow-mounted-subtrees": true, // FR-29
 	"---presume-input-tty":     true, // FR-58, hidden; forges only the terminal answer
 }
@@ -455,6 +457,28 @@ func (o *options) apply(id string, value string, hasValue bool) error {
 		o.failFast = true
 	case "--one-file-system":
 		o.oneFileSystem = true
+	case "--preserve-root":
+		// FR-4. The option without a value only turns the failsafe on; it does not take
+		// the =all policy back, and --no-preserve-root does not either. Both measured on
+		// rm 9.11: `rm --preserve-root=all --preserve-root -r <mountpoint>` and
+		// `rm --preserve-root=all --no-preserve-root -r <mountpoint>` still refuse by =all
+		// (docs/stage2.md, the 2d measurements (§6), case 9), because the two are
+		// separate fields in rm.c
+		// (x.preserve_all_root, preserve_root) and each option writes one of them.
+		if hasValue {
+			if value != "all" {
+				// One line, no try-help: rm answers this with error(EXIT_FAILURE, 0, ...),
+				// which never reaches usage() (corpus: preserve-root-bad-arg).
+				return newBareError("unrecognized --preserve-root argument: %s", quoteName(value))
+			}
+			o.preserveRootAll = true
+		}
+		o.preserveRoot = true
+	case "--no-preserve-root":
+		// FR-4, D-13: accepted, and it has no effect to have. '/' is still refused — by
+		// FR-23 rather than by the failsafe pair, which is the boundary X-26 records — and
+		// the =all field is left alone, as above.
+		o.preserveRoot = false
 	case "--allow-mounted-subtrees":
 		o.allowMountedSubtrees = true
 	case "---presume-input-tty":

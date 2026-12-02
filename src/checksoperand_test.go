@@ -81,7 +81,7 @@ func TestSplitOperandAndLastComponent(t *testing.T) {
 func TestCheckOperandNamesTheOperandAsGiven(t *testing.T) {
 	dir := t.TempDir()
 	arg := filepath.Join(dir, "two words") + "/"
-	_, err := checkOperand(arg, newView(t), false, false)
+	_, err := checkOperand(arg, newView(t), checkPolicy{})
 	want := "cannot move " + quoteName(arg) + ": No such file or directory"
 	if err == nil || err.Error() != want {
 		t.Fatalf("error = %v, want %s", err, want)
@@ -100,7 +100,7 @@ func TestCheckOperandDoesNotWrite(t *testing.T) {
 	before := readDirNames(t, root)
 
 	for _, arg := range []string{f, filepath.Join(root, "absent"), root + "/."} {
-		ref, err := checkOperand(arg, newView(t), false, false)
+		ref, err := checkOperand(arg, newView(t), checkPolicy{})
 		if err == nil {
 			ref.close()
 		}
@@ -147,7 +147,7 @@ func TestCheckOperandRefusesOperandsInTheRenamedBasket(t *testing.T) {
 	if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err := checkOperand(f, newView(t), false, false)
+	_, err := checkOperand(f, newView(t), checkPolicy{})
 	if err == nil || !strings.Contains(err.Error(), "already in a trash directory") {
 		t.Fatalf("error = %v, want the FR-24 refusal for a renamed basket", err)
 	}
@@ -156,7 +156,7 @@ func TestCheckOperandRefusesOperandsInTheRenamedBasket(t *testing.T) {
 	if err := os.WriteFile(keep, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ref, err := checkOperand(keep, newView(t), false, false)
+	ref, err := checkOperand(keep, newView(t), checkPolicy{})
 	if err != nil {
 		t.Fatalf("an operand outside the basket was refused: %v", err)
 	}

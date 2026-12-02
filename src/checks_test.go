@@ -46,7 +46,7 @@ func TestCheckOperandRefusesDotAndDotdot(t *testing.T) {
 			// spelled-out forms are.
 			continue
 		}
-		_, err := checkOperand(arg, view, false, false)
+		_, err := checkOperand(arg, view, checkPolicy{})
 		if err == nil {
 			t.Errorf("%q was accepted", arg)
 			continue
@@ -69,7 +69,7 @@ func TestCheckOperandDotComponentIsRefusedEvenWhenItIsARealDirectory(t *testing.
 	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	_, err := checkOperand(filepath.Join(dir, "sub")+"/.", newView(t), false, false)
+	_, err := checkOperand(filepath.Join(dir, "sub")+"/.", newView(t), checkPolicy{})
 	var oe *operandError
 	if !errors.As(err, &oe) || oe.kind != refusalDots {
 		t.Fatalf("error = %v, want the FR-5 refusal", err)
@@ -78,7 +78,7 @@ func TestCheckOperandDotComponentIsRefusedEvenWhenItIsARealDirectory(t *testing.
 
 func TestCheckOperandMissingOperand(t *testing.T) {
 	dir := t.TempDir()
-	_, err := checkOperand(filepath.Join(dir, "absent"), newView(t), false, false)
+	_, err := checkOperand(filepath.Join(dir, "absent"), newView(t), checkPolicy{})
 	var oe *operandError
 	if !errors.As(err, &oe) {
 		t.Fatalf("error = %v, want an operand error", err)
@@ -112,7 +112,7 @@ func TestCheckOperandTrailingSlashAndDanglingSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ref, err := checkOperand(sub+"/", newView(t), false, false)
+	ref, err := checkOperand(sub+"/", newView(t), checkPolicy{})
 	if err != nil {
 		t.Fatalf("d/: %v", err)
 	}
@@ -124,7 +124,7 @@ func TestCheckOperandTrailingSlashAndDanglingSymlink(t *testing.T) {
 	}
 	ref.close()
 
-	ref, err = checkOperand(link, newView(t), false, false)
+	ref, err = checkOperand(link, newView(t), checkPolicy{})
 	if err != nil {
 		t.Fatalf("dangling symlink: %v", err)
 	}
@@ -149,7 +149,7 @@ func TestCheckOperandDirFDIsTheContainingDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ref, err := checkOperand(name, newView(t), false, false)
+	ref, err := checkOperand(name, newView(t), checkPolicy{})
 	if err != nil {
 		t.Fatalf("checkOperand: %v", err)
 	}
@@ -191,7 +191,7 @@ func TestCheckOperandRefusesCrossDeviceRoot(t *testing.T) {
 	}
 	// A table whose only entry covers everything on a device no object is on.
 	writeMountTable(t, "1 0 8:99 / / rw,relatime - ext4 /dev/sda1 rw\n")
-	_, err = checkOperand(f, newView(t), false, false)
+	_, err = checkOperand(f, newView(t), checkPolicy{})
 	if err == nil || !strings.Contains(err.Error(), "cross-device trash destination") {
 		t.Fatalf("error = %v, want the FR-21 refusal (the real root was %s on %x)", err, real.root, real.dev)
 	}
@@ -207,7 +207,7 @@ func TestCheckOperandRefusesPseudoFilesystems(t *testing.T) {
 		if _, err := lstatPath(path); err != nil {
 			t.Skipf("%s: %v", path, err)
 		}
-		_, err := checkOperand(path, newView(t), false, false)
+		_, err := checkOperand(path, newView(t), checkPolicy{})
 		if err == nil || !strings.Contains(err.Error(), "pseudo filesystem '") {
 			t.Errorf("%s: error = %v, want the FR-22 refusal", path, err)
 		}
@@ -222,7 +222,7 @@ func TestCheckOperandPseudoFSWithoutMountinfo(t *testing.T) {
 	// to statfs f_type: the branch where a devtmpfs-style filesystem is *not*
 	// distinguishable is FR-22's documented limitation, and proc still is.
 	t.Setenv("TRASH_MOUNTINFO", filepath.Join(t.TempDir(), "absent"))
-	_, err := checkOperand("/proc/self/environ", newView(t), false, false)
+	_, err := checkOperand("/proc/self/environ", newView(t), checkPolicy{})
 	if err == nil || !strings.Contains(err.Error(), "pseudo filesystem ") {
 		t.Fatalf("error = %v, want the FR-22 refusal from statfs", err)
 	}
@@ -239,7 +239,7 @@ func TestCheckOperandRefusesFileSystemRoot(t *testing.T) {
 		if root.root != path {
 			continue // not a mount point on this machine; nothing to check here
 		}
-		_, err = checkOperand(path, newView(t), false, false)
+		_, err = checkOperand(path, newView(t), checkPolicy{})
 		if err == nil || !strings.Contains(err.Error(), "filesystem root") {
 			t.Errorf("%s: error = %v, want the FR-23 refusal", path, err)
 		}
@@ -253,7 +253,7 @@ func TestCheckOperandPseudoFSBeforeFileSystemRoot(t *testing.T) {
 	if _, err := lstatPath("/proc"); err != nil {
 		t.Skip("no /proc")
 	}
-	_, err := checkOperand("/proc", newView(t), false, false)
+	_, err := checkOperand("/proc", newView(t), checkPolicy{})
 	if !strings.Contains(err.Error(), "pseudo filesystem 'proc'") {
 		t.Errorf("error = %v, want FR-22 before FR-23", err)
 	}
@@ -283,7 +283,7 @@ func TestCheckOperandRefusesOperandsInATrashDirectory(t *testing.T) {
 		filepath.Join(wrapper, "bin", "1000", "251127094112-f"),
 	}
 	for _, arg := range cases {
-		ref, err := checkOperand(arg, newView(t), false, false)
+		ref, err := checkOperand(arg, newView(t), checkPolicy{})
 		wantRefusal(t, ref, err, "cannot move "+quoteName(arg)+": already in a trash directory")
 	}
 }
@@ -310,7 +310,7 @@ func TestCheckOperandMountedSubtree(t *testing.T) {
 	writeMountTable(t, table)
 	view := newView(t)
 
-	_, err = checkOperand(operand, view, false, false)
+	_, err = checkOperand(operand, view, checkPolicy{})
 	want := "cannot move " + quoteName(operand) + ": contains mounted directory " +
 		quoteName(operand+"/m") + " (use --allow-mounted-subtrees)"
 	if err == nil || err.Error() != want {
@@ -319,7 +319,7 @@ func TestCheckOperandMountedSubtree(t *testing.T) {
 
 	// With the option the operand is accepted and the mounts come back for the
 	// warning the engine prints (FR-29).
-	ref, err := checkOperand(operand, view, true, false)
+	ref, err := checkOperand(operand, view, checkPolicy{allowMounted: true})
 	if err != nil {
 		t.Fatalf("with --allow-mounted-subtrees: %v", err)
 	}
@@ -328,7 +328,7 @@ func TestCheckOperandMountedSubtree(t *testing.T) {
 		t.Errorf("travels = %v, want both mounts inside", ref.travels)
 	}
 
-	_, err = checkOperand(operand, view, false, true)
+	_, err = checkOperand(operand, view, checkPolicy{oneFileSystem: true})
 	if err == nil || !strings.HasSuffix(err.Error(), "(implied by --one-file-system)") {
 		t.Errorf("error = %v, want the FR-15 note", err)
 	}
@@ -344,7 +344,7 @@ func TestCheckOperandMountsAreNotGuessedWithoutATable(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("TRASH_MOUNTINFO", filepath.Join(t.TempDir(), "absent"))
-	ref, err := checkOperand(f, newView(t), false, false)
+	ref, err := checkOperand(f, newView(t), checkPolicy{})
 	if err != nil {
 		t.Fatalf("error = %v, want the operand accepted without a table", err)
 	}

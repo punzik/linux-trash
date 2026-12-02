@@ -171,15 +171,41 @@ func TestPseudoFilesystemRefusalEndToEnd(t *testing.T) {
 // filesystem root is refused, because the basket would have to be built inside the tree
 // being moved, and an operand already inside a basket is refused rather than moved deeper
 // into it.
-func TestFilesystemRootAndBasketOperandsRefuse(t *testing.T) {
-	t.Run("filesystem root", func(t *testing.T) {
-		root := "/srv/np"
-		if _, err := lstatPath(root); err != nil {
-			root = "/tmp"
-			if _, err := lstatPath(root); err != nil {
-				t.Skip("no mounted filesystem to name as an operand")
+
+// sectionRootOperand names a path that is the root of a filesystem *on this machine*, or
+// skips the test.
+//
+// The candidate list starts at the dataset the criterion was written against, and the
+// predicate is the kernel's rather than the name: a filesystem root sits on a different
+// device than the directory above it. Trusting the name is what makes a machine with a
+// different mount table report a defect it does not have — on a machine where /srv/np is an
+// ordinary directory of the root filesystem, the refusal there is about a nested mount or
+// about nothing at all, and the test would be comparing that against the line AC-10 quotes.
+func sectionRootOperand(t *testing.T) string {
+	t.Helper()
+	for _, cand := range []struct{ path, parent string }{
+		{"/srv/np", "/srv"}, // the dataset AC-10 was measured on
+		{"/tmp", "/"},       // a separate tmpfs is what most other machines have
+		{"/", "/"},          // always the root of its own filesystem
+	} {
+		st, err := lstatPath(cand.path)
+		if err != nil {
+			continue
+		}
+		if cand.path != "/" {
+			parent, err := lstatPath(cand.parent)
+			if err != nil || parent.Dev == st.Dev {
+				continue
 			}
 		}
+		return cand.path
+	}
+	t.Skip("no filesystem root to name as an operand on this machine")
+	return ""
+}
+func TestFilesystemRootAndBasketOperandsRefuse(t *testing.T) {
+	t.Run("filesystem root", func(t *testing.T) {
+		root := sectionRootOperand(t)
 		code, out, errOut := runOnce(t, root)
 		if code != exitFailure {
 			t.Errorf("exit = %d, want %d", code, exitFailure)

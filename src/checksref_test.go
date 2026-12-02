@@ -51,7 +51,7 @@ func TestCheckOperandRefusalLeavesNoDescriptor(t *testing.T) {
 		{"ENOENT", filepath.Join(root, "absent"), "No such file or directory"},
 	}
 	for _, c := range cases {
-		ref, err := checkOperand(c.arg, newView(t), false, false)
+		ref, err := checkOperand(c.arg, newView(t), checkPolicy{})
 		if err == nil {
 			t.Errorf("%s: the operand was accepted, the case proves nothing", c.name)
 			ref.close()
@@ -79,7 +79,7 @@ func TestCheckOperandMountedSubtreeRefusalLeavesNoDescriptor(t *testing.T) {
 	writeMountTable(t, fmt.Sprintf("1 0 %s / / rw,relatime - ext4 /dev/sda1 rw\n2 1 8:2 / %s/m rw,relatime - xfs /dev/sdb1 rw\n",
 		devString(mustRootDev(t, root)), mounted))
 
-	ref, err := checkOperand(mounted, newView(t), false, false)
+	ref, err := checkOperand(mounted, newView(t), checkPolicy{})
 	if err == nil {
 		ref.close()
 		t.Fatal("a subtree with a mount inside was accepted")
@@ -108,7 +108,7 @@ func TestCheckOperandCloseDoesNotTakeStdin(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(root, trashDirName), 0o1777); err != nil {
 		t.Fatal(err)
 	}
-	ref, err := checkOperand(filepath.Join(root, trashDirName), newView(t), false, false)
+	ref, err := checkOperand(filepath.Join(root, trashDirName), newView(t), checkPolicy{})
 	if err == nil {
 		ref.close()
 		t.Fatal("the basket itself should be refused")
@@ -128,7 +128,7 @@ func TestCheckOperandCloseDoesNotTakeStdin(t *testing.T) {
 func TestCheckOperandEmptyOperandIsNotTheWorkingDirectory(t *testing.T) {
 	for _, cwd := range []string{"/", t.TempDir()} {
 		t.Chdir(cwd)
-		ref, err := checkOperand("", newView(t), false, false)
+		ref, err := checkOperand("", newView(t), checkPolicy{})
 		if err == nil {
 			t.Fatalf("%s: the empty operand was accepted (%+v)", cwd, ref)
 		}
@@ -163,7 +163,7 @@ func TestCheckOperandMissingFlagCoversEveryWayToBeMissing(t *testing.T) {
 		plain + "/x",                      // ENOTDIR: a file cannot contain anything
 	}
 	for _, arg := range cases {
-		_, err := checkOperand(arg, newView(t), false, false)
+		_, err := checkOperand(arg, newView(t), checkPolicy{})
 		var oe *operandError
 		if !errors.As(err, &oe) {
 			t.Errorf("%s: error = %v, want an operand error", arg, err)
@@ -193,7 +193,7 @@ func TestCheckOperandRefusesBothBasketNames(t *testing.T) {
 		if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		_, err := checkOperand(f, newView(t), false, false)
+		_, err := checkOperand(f, newView(t), checkPolicy{})
 		if err == nil || !strings.Contains(err.Error(), "already in a trash directory") {
 			t.Errorf("%s: error = %v, want the FR-24 refusal", name, err)
 		}
@@ -206,7 +206,7 @@ func TestCheckOperandRefusesBothBasketNames(t *testing.T) {
 	if err := os.WriteFile(other, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ref, err := checkOperand(other, newView(t), false, false)
+	ref, err := checkOperand(other, newView(t), checkPolicy{})
 	if err != nil {
 		t.Errorf(".trashcan: error = %v, want the operand accepted", err)
 		return

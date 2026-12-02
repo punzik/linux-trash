@@ -71,6 +71,14 @@ func removeMode(o *options, stdin io.Reader, stdout, stderr io.Writer) int {
 	// and moved the operand when an answer arrived afterwards. rm dies there.
 	s.prompt.stop = stop.fire
 
+	// FR-4: the identity of '/' that the failsafe compares operands against, taken once
+	// per run before anything is asked or touched. Without it there is no failsafe to
+	// warn about, and the run says so instead of going on to move what the failsafe
+	// exists to protect.
+	if err := s.enableRootFailsafe(); err != nil {
+		return reportError(err, stderr)
+	}
+
 	// FR-14: `-I` asks once for the whole run before it touches anything, when the run
 	// is the kind of run it is there to guard — a recursive one, or one with more than
 	// three operands. Before the loop, because "no" has to leave every operand alone,
@@ -141,7 +149,9 @@ func (s *runState) runOperands(args []string) int {
 		if hidden, ok := hiddenByForce(err, s.o); ok && hidden {
 			continue // FR-8: -f makes "there was nothing there" a non-event
 		}
-		diagf(s.stderr, "%v", err)
+		for _, line := range errorLines(err) {
+			diagf(s.stderr, "%s", line)
+		}
 		failed = true
 		if s.o.failFast {
 			break // FR-36

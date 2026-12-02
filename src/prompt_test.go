@@ -46,7 +46,7 @@ func readOnlyFile(t *testing.T, dir, name, content string) string {
 // answered "y" also permits the move, so the return value alone cannot distinguish
 // "nothing to ask" from "asked and agreed", which is the distinction FR-13 is about.
 func askOf(o *options, path string, tty bool, answers string) (asked, proceed bool, stderr string, err error) {
-	ref, err := checkOperand(path, newFSView(), false, false)
+	ref, err := checkOperand(path, newFSView(), checkPolicy{})
 	if err != nil {
 		return false, false, "", err
 	}

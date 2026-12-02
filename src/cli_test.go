@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -194,13 +195,14 @@ func TestParseArgsInformationalOptionsStopParsing(t *testing.T) {
 func TestParseArgsRefusesUnimplemented(t *testing.T) {
 	// An option this build does not act on is refused rather than accepted and
 	// ignored: silently ignoring -I would make the run look like the one the user
-	// asked for (FR-30, NFR-4). Two options have left this list: -i, which 1c3 gave the
-	// questions of FR-13, and -I with --interactive and ---presume-input-tty, which 2c
-	// gave the one-time question, the WHEN values and the terminal answer. What is left
-	// here is what the next substages still owe.
+	// asked for (FR-30, NFR-4). Three groups have left this list: -i, which 1c3 gave the
+	// questions of FR-13; -I with --interactive and ---presume-input-tty, which 2c gave the
+	// one-time question, the WHEN values and the terminal answer; and the two
+	// --preserve-root options, which 2d gave the failsafe of FR-4 — including
+	// --no-preserve-root, which parses and then does nothing, and doing nothing is the
+	// behaviour D-13 asks for, so it is implemented rather than pending.
+	// What is left here is what the next substages still owe.
 	for _, argv := range [][]string{
-		{"--preserve-root", "-r", "/"},
-		{"--no-preserve-root", "-r", "/"},
 		{"--dry-run", "file"},
 		{"--list"},
 		{"--restore", "id"},
@@ -322,5 +324,88 @@ func TestParseArgsUsageErrors(t *testing.T) {
 		if _, ok := err.(*usageError); !ok {
 			t.Errorf("parseArgs(%v) = %v, want a *usageError", tc.argv, err)
 		}
+	}
+}
+
+func TestPreserveRootOptionsMoveTwoFields(t *testing.T) {
+	// FR-4 and D-13. --preserve-root writes one field of rm.c (preserve_root),
+	// --preserve-root=all writes the other (x.preserve_all_root), and neither option
+	// takes the other field back. The repetitions are measured against rm 9.11, which
+	// still refuses by =all after --no-preserve-root (docs/stage2.md §3, the 2d
+	// measurements, case 9), so the pair
+	// below is not a guess about what "last one wins" would mean: it is what the last one
+	// actually leaves set.
+	type fields struct{ root, all bool }
+	for _, tc := range []struct {
+		argv []string
+		want fields
+	}{
+		{[]string{"-r", "f"}, fields{true, false}},                        // the default
+		{[]string{"--preserve-root", "-r", "f"}, fields{true, false}},     // explicit, same effect
+		{[]string{"--preserve-root=all", "-r", "f"}, fields{true, true}},  // both
+		{[]string{"--no-preserve-root", "-r", "f"}, fields{false, false}}, // D-13: accepted, no effect
+		{[]string{"--preserve-root", "--no-preserve-root", "-r", "f"}, fields{false, false}},
+		{[]string{"--no-preserve-root", "--preserve-root", "-r", "f"}, fields{true, false}},
+		{[]string{"--preserve-root=all", "--no-preserve-root", "-r", "f"}, fields{false, true}},
+		{[]string{"--no-preserve-root", "--preserve-root=all", "-r", "f"}, fields{true, true}},
+		{[]string{"--preserve-root=all", "--preserve-root", "-r", "f"}, fields{true, true}},
+	} {
+		o, err := parseArgs(tc.argv)
+		if err != nil {
+			t.Errorf("parseArgs(%v) = %v, want it to parse", tc.argv, err)
+			continue
+		}
+		if o.preserveRoot != tc.want.root || o.preserveRootAll != tc.want.all {
+			t.Errorf("parseArgs(%v) = preserveRoot %v, preserveRootAll %v; want %v, %v",
+				tc.argv, o.preserveRoot, o.preserveRootAll, tc.want.root, tc.want.all)
+		}
+	}
+}
+
+func TestPreserveRootBadArgumentIsABareRefusal(t *testing.T) {
+	// The value is refused with one line and no try-help (FR-4); the type is what decides
+	// that, reportError reading it. The message quotes the value the way the corpus quotes
+	// it (preserve-root-bad-arg), and the quoting is quoteName rather than %q because the
+	// bytes of a name are quoted one way in this program (FR-10).
+	_, err := parseArgs([]string{"--preserve-root=nope", "f"})
+	var be *bareError
+	if !errors.As(err, &be) {
+		t.Fatalf("parseArgs error = %v (%T), want a *bareError", err, err)
+	}
+	if want := "unrecognized --preserve-root argument: 'nope'"; err.Error() != want {
+		t.Errorf("error = %q, want %q", err.Error(), want)
+	}
+	if standsAlone(err) != true {
+		t.Error("the refusal must not carry the try-help line")
+	}
+}
+
+func TestNoPreserveRootTakesNoArgument(t *testing.T) {
+	// The option has no value in rm's own option table either, so this is the ordinary
+	// getopt refusal rather than the value refusal above: the two differ by the try-help
+	// line, which this one keeps.
+	_, err := parseArgs([]string{"--no-preserve-root=x", "f"})
+	if want := "option '--no-preserve-root' doesn't allow an argument"; err == nil || err.Error() != want {
+		t.Errorf("parseArgs error = %v, want %q", err, want)
+	}
+	if _, ok := err.(*usageError); !ok {
+		t.Errorf("parseArgs error = %v (%T), want a *usageError", err, err)
+	}
+}
+
+func TestNotImplementedStandsAlone(t *testing.T) {
+	// standsAlone decides the try-help line for two kinds of error, and the second one is
+	// older than 2d: the build-stage report must not grow a line telling the user to read
+	// a --help that does not describe the missing behaviour yet (mutation m21 of the 2d
+	// review dropped this half of the rule and the suite stayed green).
+	code, _, errOut := runRemovedStrings([]string{"--dry-run", "f"}, "")
+	if code != exitFailure {
+		t.Errorf("exit = %d, want %d", code, exitFailure)
+	}
+	if strings.Contains(errOut, "Try 'trash --help'") {
+		t.Errorf("stderr = %q, want no try-help line", errOut)
+	}
+	if !strings.Contains(errOut, "not implemented at this build stage") {
+		t.Errorf("stderr = %q, want the build-stage report", errOut)
 	}
 }

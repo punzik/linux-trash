@@ -134,7 +134,7 @@ func TestClassifyOperandFollowsFR9(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			view := newFSView()
-			ref, err := checkOperand(tc.path, view, false, false)
+			ref, err := checkOperand(tc.path, view, checkPolicy{})
 			if err != nil {
 				t.Fatalf("checkOperand(%s): %v", tc.path, err)
 			}
