@@ -99,8 +99,8 @@ MUTANTS = [
     ("M17-hint-never-attached", "src/main.go",
      "\tattachLeadingHyphenHint(err, argv)\n", "", ""),
     ("M18-hint-prints-after-try-help", "src/messages.go",
-     "\tif errors.As(err, &ue) && ue.hint != \"\" {\n\t\tfmt.Fprintln(stderr, ue.hint)\n\t}\n\tif !errors.Is(err, errNotImplemented) {\n\t\tfmt.Fprintln(stderr, tryHelp)\n\t}\n",
-     "\tif !errors.Is(err, errNotImplemented) {\n\t\tfmt.Fprintln(stderr, tryHelp)\n\t}\n\tif errors.As(err, &ue) && ue.hint != \"\" {\n\t\tfmt.Fprintln(stderr, ue.hint)\n\t}\n", ""),
+     "\tif errors.As(err, &ue) && ue.hint != \"\" {\n\t\tfmt.Fprintln(stderr, ue.hint)\n\t}\n\tif !standsAlone(err) {\n\t\tfmt.Fprintln(stderr, tryHelp)\n\t}\n",
+     "\tif !standsAlone(err) {\n\t\tfmt.Fprintln(stderr, tryHelp)\n\t}\n\tif errors.As(err, &ue) && ue.hint != \"\" {\n\t\tfmt.Fprintln(stderr, ue.hint)\n\t}\n", ""),
     ("M19-hint-stops-at-end-of-options", "src/hyphen.go",
      "\t\tif len(arg) < 2 || !strings.HasPrefix(arg, \"-\") {\n",
      "\t\tif arg == \"--\" {\n\t\t\treturn \"\"\n\t\t}\n\t\tif len(arg) < 2 || !strings.HasPrefix(arg, \"-\") {\n", ""),
@@ -119,6 +119,85 @@ MUTANTS = [
     ("M22-hint-loses-the-dot-slash", "src/hyphen.go",
      "\t\treturn fmt.Sprintf(\"Try '%s ./%s' to remove the file %s.\",\n\t\t\tprogName, quoteShellCommand(arg), quoteName(arg))",
      "\t\treturn fmt.Sprintf(\"Try '%s %s' to remove the file %s.\",\n\t\t\tprogName, quoteShellCommand(arg), quoteName(arg))", ""),
+
+# The 2d ledger, in the order the 2d report lists it: `2d-m1` is the report's m1, and
+# so on to `2d-m24`. The report's table in docs/stage2.md keeps the same numbering, so a
+# finding in docs/reviews.md can be followed from either name. These rows exist because
+# 2d's own ledger was first a script under gitignored work/ — a report that cites a
+# command the repository cannot run is a claim, not evidence.
+
+    ("2d-m1-all-check-gone", 'src/checks.go',
+     '\tif err := checkPreserveRootAll(arg, &ref, pol); err != nil {\n\t\tref.close()\n\t\treturn ref, err\n\t}\n',
+     '', ""), 
+    ("2d-m2-all-comparison-never-fires", 'src/root.go',
+     'if ref.st.Dev != parent.Dev {',
+     'if ref.st.Dev != parent.Dev && false {', ""), 
+    ("2d-m3-all-comparison-always-fires", 'src/root.go',
+     'if ref.st.Dev != parent.Dev {',
+     'if ref.st.Dev == parent.Dev || true {', ""), 
+    ("2d-m4-all-ignores-recursive", 'src/root.go',
+     'if !pol.preserveAll || !pol.recursive {',
+     'if !pol.preserveAll {', ""), 
+    ("2d-m5-all-directory-guard-gone", 'src/root.go',
+     'if ref.st.Mode&syscall.S_IFMT != syscall.S_IFDIR {',
+     'if ref.st.Mode&syscall.S_IFMT != syscall.S_IFDIR && false {', ""), 
+    ("2d-m6-parent-read-one-level-too-high", 'src/root.go',
+     'parent, err := fstatFD(ref.dirFD)',
+     'parent, err := fstatAt(ref.dirFD, "..")', ""), 
+    ("2d-m7-all-ignores-the-policy", 'src/root.go',
+     'if !pol.preserveAll || !pol.recursive {',
+     'if false {', ""), 
+    ("2d-m8-failsafe-never-fires", 'src/root.go',
+     'if ref.st.Dev == pol.slash.dev && ref.st.Ino == pol.slash.ino {',
+     'if false {', ""), 
+    ("2d-m9-failsafe-identity-by-device-only", 'src/root.go',
+     'if ref.st.Dev == pol.slash.dev && ref.st.Ino == pol.slash.ino {',
+     'if ref.st.Dev == pol.slash.dev {', ""), 
+    ("2d-m10-failsafe-without-recursive", 'src/root.go',
+     'if pol.slash == nil || !pol.recursive {',
+     'if pol.slash == nil {', ""), 
+    ("2d-m11-no-preserve-root-keeps-the-pair", 'src/root.go',
+     'if !s.o.recursive || !s.o.preserveRoot {',
+     'if !s.o.recursive {', ""), 
+    ("2d-m12-identity-of-slash-never-taken", 'src/root.go',
+     's.pol.slash = &di',
+     '_ = di', ""), 
+    ("2d-m13-second-failsafe-line-reworded", 'src/root.go',
+     '"use --no-preserve-root to override this failsafe"',
+     '"use --no-preserve-root"', ""), 
+    ("2d-m14-fr23-reason-reworded", 'src/checks.go',
+     'reason: "filesystem root"',
+     'reason: "is the filesystem root"', ""), 
+    ("2d-m15-all-reason-reworded", 'src/root.go',
+     "since it's on a different device",
+     'on another device', ""), 
+    ("2d-m16-all-pair-collapsed", 'src/root.go',
+     '\t\t"and --preserve-root=all is in effect",\n',
+     '', ""), 
+    ("2d-m17-bad-value-refusal-grows-try-help", 'src/cli.go',
+     'return newBareError("unrecognized --preserve-root argument: %s", quoteName(value))',
+     'return newUsageError("unrecognized --preserve-root argument: %s", quoteName(value))', ""), 
+    ("2d-m18-all-moved-before-fr22", 'src/checks.go',
+     '\tif err := checkNotPseudoFS(arg, &ref); err != nil {',
+     '\tif err := checkPreserveRootAll(arg, &ref, pol); err != nil {\n\t\tref.close()\n\t\treturn ref, err\n\t}\n\tif err := checkNotPseudoFS(arg, &ref); err != nil {', ""), 
+    ("2d-m19-all-moved-after-fr23", 'src/checks.go',
+     '\tif err := checkPreserveRootAll(arg, &ref, pol); err != nil {\n\t\tref.close()\n\t\treturn ref, err\n\t}\n\tif err := checkNotFileSystemRoot(arg, &ref); err != nil {\n\t\tref.close()\n\t\treturn ref, err\n\t}',
+     '\tif err := checkNotFileSystemRoot(arg, &ref); err != nil {\n\t\tref.close()\n\t\treturn ref, err\n\t}\n\tif err := checkPreserveRootAll(arg, &ref, pol); err != nil {\n\t\tref.close()\n\t\treturn ref, err\n\t}\n', ""), 
+    ("2d-m20-force-hides-the-failsafe-pair", 'src/move.go',
+     '\tvar oe *operandError\n\tif !errors.As(err, &oe) {',
+     '\tif _, ok := err.(*rootRefusal); ok {\n\t\treturn o.ignoreMissingFiles, true\n\t}\n\tvar oe *operandError\n\tif !errors.As(err, &oe) {', ""), 
+    ("2d-m21-not-implemented-grows-try-help", 'src/messages.go',
+     '\treturn errors.As(err, &be) || errors.Is(err, errNotImplemented)',
+     '\treturn errors.As(err, &be)', ""), 
+    ("2d-m22-preserve-root-all-never-reaches-the-policy", 'src/move.go',
+     'preserveAll:   o.preserveRootAll,',
+     'preserveAll:   false,', ""), 
+    ("2d-m23-recursive-never-reaches-the-policy", 'src/move.go',
+     'recursive:     o.recursive,',
+     'recursive:     false,', ""), 
+    ("2d-m24-no-preserve-root-takes-all-back", 'src/cli.go',
+     '\t\t// FR-4, D-13: accepted, and it has no effect to have.',
+     '\t\to.preserveRootAll = false\n\t\t// FR-4, D-13: accepted, and it has no effect to have.', ""), 
 ]
 
 
@@ -159,16 +238,26 @@ def clean_created(before):
         print("   cleaned %s (created by this run)" % p, flush=True)
 
 
+# What the copy leaves out: the reference clones (hundreds of MB, no Go code), the
+# repository metadata, and the build output the gate builds itself.
+SKIP = shutil.ignore_patterns("work", ".git", "trash")
+
+
 def fresh_tree():
+    """A copy of the repository the suite can actually run in.
+
+    It used to copy `src`, `scripts`, `testdata` and `go.mod`, and that made the runner
+    blind: two tests read files outside those directories — TestVersionBanner reads
+    `../LICENSE`, TestAC3RulesHaveSpecRows reads `../docs/requirements.md` — so in the
+    copy they failed whatever the mutant did, and every mutant came out KILLED. A runner
+    that cannot report a survivor does not measure anything; the matrix built on it says
+    more about the copy than about the tests. So: the whole tree, minus what cannot be
+    part of a build.
+    """
     for d in (TREE, BAK):
         if os.path.exists(d):
             shutil.rmtree(d)
-    os.makedirs(TREE)
-    for d in ("src", "scripts", "testdata"):
-        shutil.copytree(os.path.join(REPO, d), os.path.join(TREE, d))
-    shutil.copy(os.path.join(REPO, "go.mod"), os.path.join(TREE, "go.mod"))
-    if os.path.exists(os.path.join(REPO, "go.sum")):
-        shutil.copy(os.path.join(REPO, "go.sum"), os.path.join(TREE, "go.sum"))
+    shutil.copytree(REPO, TREE, ignore=SKIP)
     os.makedirs(BAK)
 
 

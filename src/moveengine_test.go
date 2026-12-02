@@ -327,8 +327,19 @@ func TestCrossDeviceFixtureDoesNotBasketTheSharedRoot(t *testing.T) {
 	if err != nil {
 		t.Skipf("fsRootOf(%s): %v — the machine gives no canonical second device", other, err)
 	}
-	if otherRoot.root == other {
-		t.Fatalf("writableDirOnOtherDevice returned the filesystem root %s: the basket built under it lands in a shared root", other)
+	// The promise of the helper is that it answers with a directory it created and removes
+	// on the way out, not with a shared directory it happened to find: a basket built under
+	// a directory the fixture does not own outlives the run, and the next run of the
+	// program finds it and writes its journal there. The fixture's own name is what says
+	// ownership, so that is the check — and it holds whatever the mount table looks like.
+	// It used to be a comparison against fsRootOf ("is the answer a filesystem root"),
+	// which on this machine cannot fire at all: /dev/shm is a plain directory of a tmpfs
+	// mounted at /dev, so an answer built from a candidate is never the root of its
+	// filesystem, and the mutant that hands the candidate straight back walked through
+	// every stage of this project leaving /dev/shm/.trash behind. Found when the mutation
+	// matrix was run on an honest copy of the tree (docs/stage2.md, the 2d report).
+	if base := filepath.Base(other); !strings.HasPrefix(base, "trash-crossdev-") {
+		t.Fatalf("writableDirOnOtherDevice returned %s (root %s), not a directory it created: the basket built under it outlives the test", other, otherRoot.root)
 	}
 	shared, err := fsRootOf(filepath.Dir(other))
 	if err != nil {
