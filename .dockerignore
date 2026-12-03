@@ -1,0 +1,5 @@
+# The gate image contains the toolchain and nothing else: the repository is mounted
+# read-only at run time (scripts/gate.sh), so no build context is needed and none should
+# be sent. A context that includes .git and testdata makes every build copy the tree, and
+# a copied tree is a tree that can be modified inside the image without anyone noticing.
+*
