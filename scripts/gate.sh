@@ -49,6 +49,7 @@
 #   nfr9               the 500-line limit of NFR-9
 #   hygiene            the shared-root check (also appended to every other command)
 #   mutants [names...] scripts/mutants.py
+#   ac15               AC-15: a million-file tree moved by one rename, counted under strace
 #   disk               measure fsync where AC-18 looks for it
 #   shell              interactive shell in the copied tree (no hygiene check: it has no end)
 #   run CMD            any other command, with the tree copied first
@@ -186,6 +187,7 @@ _inside_step() {
 		baseline) _this_baseline ;;
 		portbuild) bash scripts/portbuild.sh ;;
 		docrefs) python3 scripts/docrefs.py ;;
+		ac15) _this_ac15 ;;
 		nfr9) _this_nfr9 ;;
 		hygiene) _this_hygiene ;;
 		mutants) python3 scripts/mutants.py "$@" ;;
@@ -369,6 +371,50 @@ _this_hygiene() {
 	echo "nothing left at /scratch, /, /tmp, /dev/shm, /srv/np, /var/tmp, /work"
 }
 
+_this_ac15() {
+	# AC-15 is the one step that is a measurement instead of an assertion, and two of
+	# its conditions cannot be left to the default environment. The file count is the
+	# number AC-15 names, so it is passed in: without it the test skips, and a skip here
+	# is a step that did not happen, which is why the verdict is read from the log line
+	# the test prints when it really measured something.
+	#
+	# The fixture also has to stand on a real disk. The image keeps TMPDIR on the scratch
+	# volume, but this step names its own directory under /scratch anyway: the default
+	# would work, and a step that depends on an image default stops working the day the
+	# default changes. What must not happen is a fixture on a tmpfs, where the journal's
+	# fsync costs microseconds and a wall time says nothing about the machine the promise
+	# is made to — /scratch is ext4 on the same disk as the host root, the same
+	# substitution docs/docker-gate.md section 2 describes for /srv/np.
+	local out rc
+	mkdir -p /scratch/trash-ac15
+	out=$(mktemp)
+	if TMPDIR=/scratch/trash-ac15 TRASH_AC15_FILES=1000000 \
+		go test ./src/ -count=1 -timeout 25m \
+		-run '^TestAC15WholeTreeMoveHasConstantCost$' -v >"$out" 2>&1; then
+		rc=0
+	else
+		rc=1
+	fi
+	sed -n 's/^ *ac15_test\.go:[0-9]*: //p' "$out" |
+		grep -E '^(AC-15|fixture wide|basket)' || true
+	if grep -q '^--- SKIP' "$out"; then
+		echo "AC-15 skipped, so the measurement did not happen:"
+		grep -A1 '^--- SKIP' "$out" | sed 's/^/  /'
+		rc=1
+	fi
+	if [ "$rc" = 0 ] && ! grep -q 'AC-15: 1000000 files moved' "$out"; then
+		echo "AC-15 reported success without reporting what it measured"
+		rc=1
+	fi
+	[ "$rc" = 0 ] || sed -n '1,40p' "$out"
+	rm -f "$out"
+	# Left to itself this directory would be caught by hygiene, whose first pattern is
+	# `trash-ac*` one level under /scratch. It is removed here, by the same literal path
+	# it was created at, so a step that passed leaves nothing behind.
+	rm -rf /scratch/trash-ac15
+	return "$rc"
+}
+
 _this_disk() {
 	python3 - "${1:-/srv/np}" <<'PY' || exit 1
 import os, shutil, sys, time
@@ -418,7 +464,7 @@ case ${1:-} in
 		status=0
 		# The matrix is deliberately not in this list: it is its own long run, and the summary
 		# says so rather than leaving it out silently. `scripts/gate.sh mutants` runs it.
-		for step in suite test2 corpus retry race baseline portbuild docrefs nfr9; do
+		for step in suite test2 corpus retry race baseline portbuild docrefs nfr9 ac15; do
 			printf '\n\033[1m==== %s ====\033[0m\n' "$step"
 			start=$(date +%s)
 			if run_step "$step"; then
@@ -459,7 +505,7 @@ exec /bin/bash"
 		run_container "$*"
 		;;
 	*)
-		for known in suite test2 race corpus retry baseline portbuild docrefs nfr9 hygiene \
+		for known in suite test2 race corpus retry baseline portbuild docrefs nfr9 ac15 hygiene \
 			mutants disk; do
 			if [ "${1:-}" = "$known" ]; then
 				docker_check
