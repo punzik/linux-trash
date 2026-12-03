@@ -312,6 +312,7 @@ var implementedOptions = map[string]bool{
 	"--preserve-root":          true, // FR-4, the failsafe pair and the =all refusal
 	"--no-preserve-root":       true, // FR-4, D-13: parsed and deliberately without effect
 	"--allow-mounted-subtrees": true, // FR-29
+	"--dry-run":                true, // FR-38, the read-only plan of 2e
 	"---presume-input-tty":     true, // FR-58, hidden; forges only the terminal answer
 }
 
@@ -457,6 +458,12 @@ func (o *options) apply(id string, value string, hasValue bool) error {
 		o.failFast = true
 	case "--one-file-system":
 		o.oneFileSystem = true
+	case "--dry-run":
+		// FR-38. The parse table has known this option since stage 1 while nothing here
+		// assigned it, so a build that registered the option without this line accepted
+		// --dry-run and moved the operand for real — which no test could see until one
+		// asked whether the tree was still there (2e).
+		o.dryRun = true
 	case "--preserve-root":
 		// FR-4. The option without a value only turns the failsafe on; it does not take
 		// the =all policy back, and --no-preserve-root does not either. Both measured on

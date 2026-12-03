@@ -120,6 +120,11 @@ type trashDirs struct {
 	rootFD  int
 	trashFD int
 	uidFD   int
+	// absent is set only by openTrashDirsReadOnly: one of the two basket components is
+	// not there, and for --dry-run that is the plan rather than a failure (FR-38).
+	// uidFD stays -1, so nothing can probe names or rename into a directory that does
+	// not exist, while trashPath and uidPath still name where the entry would go.
+	absent bool
 	// stickyUnsupported is the name of the filesystem when it cannot store
 	// S_ISVTX, which the caller prints once as the §8 warning.
 	stickyUnsupported string
@@ -190,6 +195,139 @@ func (d *trashDirs) close() {
 		}
 	}
 	d.uidFD, d.trashFD, d.rootFD = -1, -1, -1
+}
+
+// destination names the directory an entry would really be created in: <trash>/<uid> when
+// it is there, and otherwise the nearest ancestor that is - `.trash`, or the filesystem
+// root when there is no basket at all.
+//
+// A --dry-run has to ask *that* directory for its device and for its name limit. `.trash`
+// can itself be a mount point on another device, and the per-user directory the real run
+// would create there would live inside the mount, not on the operand's filesystem: the
+// refusal of FR-21 and the limit of FR-31 both belong to the mount, and a plan that read
+// them from the operand's root would promise a move the real run refuses (FR-21, FR-31,
+// FR-38; the 2e review, finding 1).
+func (d *trashDirs) destination() (int, string) {
+	switch {
+	case d.uidFD >= 0:
+		return d.uidFD, d.uidPath
+	case d.trashFD >= 0:
+		return d.trashFD, d.trashPath
+	default:
+		return d.rootFD, d.fsRoot
+	}
+}
+
+// dirAbsent is what lookUpDir reports for a component that does not exist. It is not
+// an error value: for --dry-run a missing basket is an answer (FR-38).
+const dirAbsent = -1
+
+// lookUpDir is ensureDir with the creating half taken out: it returns a descriptor for
+// name under dirFD, or dirAbsent when the name is not there.
+//
+// Both checks of ensureDir stay. The name is inspected with lstat semantics and
+// checked, then opened without following and *that* object is checked again, so a
+// --dry-run reports the same FR-26 refusal the real run would have reported instead of
+// planning into an unsafe basket (rev.27). What is gone is mkdirat and fchmod: AC-25
+// measures dry-run with `find -newer`, and inspecting a basket that does not exist yet
+// by creating it would fail the very check it is there to pass.
+func lookUpDir(dirFD int, name, displayPath string, check func(string, syscall.Stat_t) error) (int, error) {
+	st, err := fstatAt(dirFD, name)
+	switch {
+	case err == nil:
+		if err := check(displayPath, st); err != nil {
+			return dirAbsent, err
+		}
+	case err == syscall.ENOENT:
+		return dirAbsent, nil
+	default:
+		return dirAbsent, fmt.Errorf("cannot read %s: %w", quoteName(displayPath), err)
+	}
+	fd, err := openatDir(dirFD, name, true)
+	if err != nil {
+		return dirAbsent, fmt.Errorf("cannot open %s: %w", quoteName(displayPath), err)
+	}
+	opened, err := fstatFD(fd)
+	if err != nil {
+		closeFD(fd)
+		return dirAbsent, fmt.Errorf("cannot read %s: %w", quoteName(displayPath), err)
+	}
+	if err := check(displayPath, opened); err != nil {
+		closeFD(fd)
+		return dirAbsent, err
+	}
+	return fd, nil
+}
+
+// openTrashDirsReadOnly is the --dry-run half of openTrashDirs (FR-38, rev.27). The
+// checks of FR-26 run against whatever of the basket already exists, and nothing is
+// created: a run that reports what would move must not itself move or make anything.
+//
+// A missing component is the answer, not a failure - dirs.absent says so, and the
+// caller plans without probing for collisions, because where there is no basket there
+// is also nothing to collide with. That is the whole reason dry-run gets its own
+// opener: sharing openTrashDirs would have meant sharing its mkdir.
+func openTrashDirsReadOnly(fsRoot string) (*trashDirs, error) {
+	if err := checkCanonicalPath(fsRoot); err != nil {
+		return nil, err
+	}
+	uid, err := trashUID()
+	if err != nil {
+		return nil, err
+	}
+	owner := os.Getuid()
+	d := &trashDirs{fsRoot: fsRoot, uid: uid, owner: owner, rootFD: -1, trashFD: -1, uidFD: -1}
+	defer func() {
+		if err != nil {
+			d.close()
+		}
+	}()
+
+	d.rootFD, err = openatDir(atFDCWD, fsRoot, true)
+	if err != nil {
+		return nil, fmt.Errorf("cannot open %s: %w", quoteName(fsRoot), err)
+	}
+	name, err := trashDirNameFromEnv()
+	if err != nil {
+		return nil, err
+	}
+	// Both paths are computed before anything is looked up: when a component turns out
+	// to be missing, the plan still has to name the place the entry would have gone to,
+	// and that is the whole answer a dry run prints (FR-38).
+	uidName := strconv.Itoa(uid)
+	d.trashPath = cleanMountPath(joinOperandPath(fsRoot, name))
+	d.uidPath = joinOperandPath(d.trashPath, uidName)
+	trashFD, err := lookUpDir(d.rootFD, name, d.trashPath,
+		func(path string, st syscall.Stat_t) error { return checkTrashRootStat(path, st, owner) })
+	if err != nil {
+		return nil, err
+	}
+	if trashFD == dirAbsent {
+		d.absent = true
+		return d, nil
+	}
+	d.trashFD = trashFD
+
+	uidFD, err := lookUpDir(d.trashFD, uidName, d.uidPath,
+		func(path string, st syscall.Stat_t) error { return checkPerUserStat(path, st, owner) })
+	if err != nil {
+		return nil, err
+	}
+	if uidFD == dirAbsent {
+		d.absent = true
+		return d, nil
+	}
+	d.uidFD = uidFD
+
+	// The sticky warning is a property of the filesystem, and reading it is a read:
+	// the same §8 warning a real run would print, so dry-run does not promise a move
+	// that the real run would refuse to make silently.
+	if magic, err := fstatfsType(d.trashFD); err == nil {
+		if fsName, ok := stickyBitUnsupported(magic); ok {
+			d.stickyUnsupported = fsName
+		}
+	}
+	return d, nil
 }
 
 // ensureTrashDir returns a descriptor for <root>/<name>, creating it when it is

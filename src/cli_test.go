@@ -195,15 +195,15 @@ func TestParseArgsInformationalOptionsStopParsing(t *testing.T) {
 func TestParseArgsRefusesUnimplemented(t *testing.T) {
 	// An option this build does not act on is refused rather than accepted and
 	// ignored: silently ignoring -I would make the run look like the one the user
-	// asked for (FR-30, NFR-4). Three groups have left this list: -i, which 1c3 gave the
+	// asked for (FR-30, NFR-4). Four groups have left this list: -i, which 1c3 gave the
 	// questions of FR-13; -I with --interactive and ---presume-input-tty, which 2c gave the
-	// one-time question, the WHEN values and the terminal answer; and the two
+	// one-time question, the WHEN values and the terminal answer; the two
 	// --preserve-root options, which 2d gave the failsafe of FR-4 — including
 	// --no-preserve-root, which parses and then does nothing, and doing nothing is the
-	// behaviour D-13 asks for, so it is implemented rather than pending.
+	// behaviour D-13 asks for, so it is implemented rather than pending; and --dry-run,
+	// which 2e gave the read-only plan of FR-38.
 	// What is left here is what the next substages still owe.
 	for _, argv := range [][]string{
-		{"--dry-run", "file"},
 		{"--list"},
 		{"--restore", "id"},
 		{"--purge"},
@@ -398,7 +398,7 @@ func TestNotImplementedStandsAlone(t *testing.T) {
 	// older than 2d: the build-stage report must not grow a line telling the user to read
 	// a --help that does not describe the missing behaviour yet (mutation m21 of the 2d
 	// review dropped this half of the rule and the suite stayed green).
-	code, _, errOut := runRemovedStrings([]string{"--dry-run", "f"}, "")
+	code, _, errOut := runRemovedStrings([]string{"--purge"}, "")
 	if code != exitFailure {
 		t.Errorf("exit = %d, want %d", code, exitFailure)
 	}

@@ -198,6 +198,52 @@ MUTANTS = [
     ("2d-m24-no-preserve-root-takes-all-back", 'src/cli.go',
      '\t\t// FR-4, D-13: accepted, and it has no effect to have.',
      '\t\to.preserveRootAll = false\n\t\t// FR-4, D-13: accepted, and it has no effect to have.', ""), 
+# 2e: --dry-run (FR-38). The option was parsed for two stages while nothing assigned
+# o.dryRun: the flag was accepted and the operand moved for real, and no test could see it
+# because none asked whether the file was still there. m1 is that hole; the rest are the
+# read-only basket, the plan's name choice and the estimated name limit.
+    ("2e-m1-option-never-assigned", 'src/cli.go',
+     '\t\to.dryRun = true\n', '\t\to.dryRun = false\n', ""),
+    ("2e-m2-plan-branch-never-taken", 'src/move.go',
+     '\tif s.o.dryRun {\n\t\t// FR-38 ends the operand here.',
+     '\tif false {\n\t\t// FR-38 ends the operand here.', ""),
+    ("2e-m3-plan-branch-always-taken", 'src/move.go',
+     '\tif s.o.dryRun {\n\t\t// FR-38 ends the operand here.',
+     '\tif true {\n\t\t// FR-38 ends the operand here.', ""),
+    ("2e-m4-read-only-opener-dropped", 'src/move.go',
+     '\t\topener = openTrashDirsReadOnly\n', '\t\topener = openTrashDirs\n', ""),
+    # Ask the per-user directory even when it is not there: the name limit then cannot be
+    # read, and the plan is built on the assumed 255 - which the engine is required to
+    # announce, and that announcement is what the test sees.
+    ("2e-m5-name-limit-from-missing-basket", 'src/trashdir.go',
+     '\tcase d.uidFD >= 0:', '\tcase true:', ""),
+    ("2e-m6-estimate-noticed-per-operand", 'src/move.go',
+     '\t\tif !s.guessedNameLimit {', '\t\tif true {', ""),
+    # The plan asks the nearest existing ancestor for the device and the name limit; this
+    # row takes the `.trash` ancestor away, which is the one that matters when `.trash` is
+    # a mount point on another device and <uid> does not exist yet.
+    ("2e-m7-destination-ancestor-dropped", 'src/trashdir.go',
+     '\tcase d.trashFD >= 0:\n\t\treturn d.trashFD, d.trashPath',
+     '\tcase d.trashFD >= 0 && false:\n\t\treturn d.trashFD, d.trashPath', ""),
+    ("2e-m8-plan-probes-an-absent-basket", 'src/dryrun.go',
+     '\tif b.dirs.absent {', '\tif false {', ""),
+    ("2e-m9-plan-ignores-taken-names", 'src/dryrun.go',
+     '\t\tcase err == nil:\n\t\t\tcontinue\n', '\t\tcase false:\n\t\t\tcontinue\n', ""),
+    # Both verdicts of lookUpDir at once. Removing only one of them is an equivalent
+    # mutant and survives: the function inspects the name with lstat semantics and then the
+    # object it opened, and for a run with nothing racing it both questions get the same
+    # answer. What deserves a row is the property - FR-26 keeps refusing an unusable basket
+    # under --dry-run - and that property is owned by the pair, not by a line.
+    # The comparison itself, in the form that leaves basketSt used: without it the refusal
+    # of FR-21 has no source at all.
+    ("2e-m11-destination-device-never-compared", 'src/move.go',
+     '\tif basketSt.Dev != ref.st.Dev {', '\tif basketSt.Dev == ref.st.Dev && false {', ""),
+    ("2e-m10-unsafe-basket-checks-gone", 'src/trashdir.go', [
+        ('\t\tif err := check(displayPath, st); err != nil {\n\t\t\treturn dirAbsent, err',
+         '\t\tif err := check(displayPath, st); err != nil && false {\n\t\t\treturn dirAbsent, err'),
+        ('\tif err := check(displayPath, opened); err != nil {\n\t\tcloseFD(fd)\n\t\treturn dirAbsent, err',
+         '\tif err := check(displayPath, opened); err != nil && false {\n\t\tcloseFD(fd)\n\t\treturn dirAbsent, err'),
+    ], ""),
 ]
 
 
@@ -243,6 +289,26 @@ def clean_created(before):
 SKIP = shutil.ignore_patterns("work", ".git", "trash")
 
 
+
+# normalise gives every row the same shape: (name, path, edits, note, counts). The usual
+# row is written as (name, path, pattern, replacement, counts), which is what most of the
+# matrix needs; a row whose third element is a list carries several (pattern, replacement)
+# pairs and no counts field, and is padded here so that nothing downstream has to know
+# which shape it got.
+def normalise(rows):
+    out = []
+    for m in rows:
+        if isinstance(m[2], list):
+            name, path, edits, counts = m
+            out.append((name, path, edits, "", counts))
+        else:
+            name, path, pattern, replacement, counts = m
+            out.append((name, path, [(pattern, replacement)], "", counts))
+    return out
+
+
+MUTANTS = normalise(MUTANTS)
+
 def fresh_tree():
     """A copy of the repository the suite can actually run in.
 
@@ -262,16 +328,25 @@ def fresh_tree():
 
 
 def apply_mut(m):
-    """Return an error string if the mutation cannot be applied safely."""
+    """Return an error string if the mutation cannot be applied safely.
+
+    A row is either (name, path, pattern, replacement, note) or, when one property is not
+    owned by a single line, (name, path, [(pattern, replacement), ...], note). The second
+    shape exists for the double checks of lookUpDir: removing one verdict there changes
+    nothing, so the mutant that measures the property has to remove both.
+    """
     tgt = os.path.join(TREE, m[1])
     shutil.copy(tgt, os.path.join(BAK, os.path.basename(m[1])))
+    edits = m[2] if isinstance(m[2], list) else [(m[2], m[3])]
     s = open(tgt).read()
-    n = s.count(m[2])
-    if n == 0:
-        return "PATTERN-NOT-FOUND"
-    if n > 1:
-        return "PATTERN-NOT-UNIQUE (%d occurrences)" % n
-    open(tgt, "w").write(s.replace(m[2], m[3], 1))
+    for pattern, replacement in edits:
+        n = s.count(pattern)
+        if n == 0:
+            return "PATTERN-NOT-FOUND"
+        if n > 1:
+            return "PATTERN-NOT-UNIQUE (%d occurrences)" % n
+        s = s.replace(pattern, replacement, 1)
+    open(tgt, "w").write(s)
     return None
 
 
