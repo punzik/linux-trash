@@ -42,10 +42,15 @@ type mountEntry struct {
 	source string
 }
 
-// parseMountinfo reads a mountinfo stream. Malformed lines are reported as an
-// error: a truncated or unexpected table must not silently change the chosen
-// trash root, because writing a trash entry to the wrong filesystem is a data
-// loss bug (NFR-1).
+// parseMountinfo reads a mountinfo stream. A malformed line is an error out of this
+// function; what the caller does with that answer is FR-20's business, and it falls back
+// to the device rule rather than refusing — so an unusable table changes the chosen trash
+// root to the one the device rule names, in the listing and in a move alike, and does so
+// without a word on stderr. That is the specified fallback, not a hole here: the table is
+// read to know which filesystem a path is on, and the device rule answers the same question
+// by other means. A warning on that fallback is a change of output for every command
+// including the rm-compatible path, so it is not a thing this function can decide; see
+// docs/stage3.md §8.
 func parseMountinfo(r io.Reader) ([]mountEntry, error) {
 	var out []mountEntry
 	sc := bufio.NewScanner(r)

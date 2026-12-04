@@ -46,6 +46,7 @@
 #   baseline           re-record into /scratch/golden, report drift, touch no golden file
 #   portbuild          scripts/portbuild.sh
 #   docrefs            scripts/docrefs.py
+#   dupecomments       scripts/dupecomments.sh (a comment paragraph pasted twice)
 #   nfr9               the 500-line limit of NFR-9
 #   hygiene            the shared-root check (also appended to every other command)
 #   mutants [names...] scripts/mutants.py
@@ -187,6 +188,7 @@ _inside_step() {
 		baseline) _this_baseline ;;
 		portbuild) bash scripts/portbuild.sh ;;
 		docrefs) python3 scripts/docrefs.py ;;
+		dupecomments) bash scripts/dupecomments.sh ;;
 		ac15) _this_ac15 ;;
 		nfr9) _this_nfr9 ;;
 		hygiene) _this_hygiene ;;
@@ -464,7 +466,7 @@ case ${1:-} in
 		status=0
 		# The matrix is deliberately not in this list: it is its own long run, and the summary
 		# says so rather than leaving it out silently. `scripts/gate.sh mutants` runs it.
-		for step in suite test2 corpus retry race baseline portbuild docrefs nfr9 ac15; do
+		for step in suite test2 corpus retry race baseline portbuild docrefs dupecomments nfr9 ac15; do
 			printf '\n\033[1m==== %s ====\033[0m\n' "$step"
 			start=$(date +%s)
 			if run_step "$step"; then
@@ -505,7 +507,7 @@ exec /bin/bash"
 		run_container "$*"
 		;;
 	*)
-		for known in suite test2 race corpus retry baseline portbuild docrefs nfr9 ac15 hygiene \
+		for known in suite test2 race corpus retry baseline portbuild docrefs dupecomments nfr9 ac15 hygiene \
 			mutants disk; do
 			if [ "${1:-}" = "$known" ]; then
 				docker_check

@@ -74,7 +74,7 @@ var helpText = map[string]helpEntry{
 	"--purge":      {"--purge", "delete entries; the only option that deletes"},
 	"--fsck":       {"--fsck", "check the trash directories and their index"},
 	"--init":       {"--init", "create a filesystem's trash directory (root)"},
-	"--all":        {"--all", "every entry of every filesystem"},
+	"--all":        {"--all", "every entry of this filesystem's trash"},
 	"--fs":         {"--fs=PATH", "only the filesystem PATH belongs to"},
 	"--state":      {"--state=STATE", "only entries in this state"},
 	"--json":       {"--json", "JSONL on stdout, no human-readable text"},

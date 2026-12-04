@@ -56,8 +56,15 @@ func TestUnregisteredModesRefuse(t *testing.T) {
 	if _, ok := modes[modeRemove]; !ok {
 		t.Fatal("modeRemove is not registered; substage 1c2 owns it")
 	}
+	// --list is the one mode 3a registered, and the same fact is pinned from both sides:
+	// registered here, and named as implemented in cli.go. The rest still owe the refusal,
+	// which is what --help promises, so a mode that lands without being registered here
+	// cannot pass silently — the loop below would print the refusal for a mode that was
+	// supposed to work.
+	if _, ok := modes[modeList]; !ok {
+		t.Fatal("modeList is not registered; substage 3a owns it")
+	}
 	for _, argv := range [][]string{
-		{"--list"},
 		{"--restore", "id"},
 		{"--purge"},
 		{"--fsck"},

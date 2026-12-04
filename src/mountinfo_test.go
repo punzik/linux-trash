@@ -3,6 +3,7 @@ package main
 import (
 	"os/exec"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -223,8 +224,22 @@ func TestReadMountTableReal(t *testing.T) {
 	}
 	// Every parsed mount point must exist: a parsing bug would show up as a path
 	// that cannot be statted.
+	//
+	// "Cannot be statted" is read narrowly here. A path the parser invented is ENOENT
+	// and that is the bug this loop looks for. EACCES is not: on a host running
+	// containers, /proc/self/mountinfo lists other users' mounts — an overlay
+	// `/var/lib/docker/overlay2/<id>/merged` or an `/run/docker/netns/<id>` is a real
+	// mount point that an unprivileged user cannot stat. Failing on that is a false
+	// failure of the parser, and it is what a developer on such a host sees, so the
+	// case is reported and skipped rather than counted. Inside the container gate the
+	// table holds only this container's mounts and the branch never fires.
 	for _, e := range entries {
 		if _, err := lstatPath(e.mountPoint); err != nil {
+			if errnoOf(err) == syscall.EACCES {
+				t.Logf("note: mount point %q from %s belongs to someone else (EACCES); existence not checkable",
+					e.mountPoint, e.fsType)
+				continue
+			}
 			t.Errorf("mount point %q from %s cannot be statted: %v", e.mountPoint, e.fsType, err)
 		}
 	}

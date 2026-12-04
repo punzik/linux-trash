@@ -200,16 +200,19 @@ func TestParseArgsRefusesUnimplemented(t *testing.T) {
 	// one-time question, the WHEN values and the terminal answer; the two
 	// --preserve-root options, which 2d gave the failsafe of FR-4 — including
 	// --no-preserve-root, which parses and then does nothing, and doing nothing is the
-	// behaviour D-13 asks for, so it is implemented rather than pending; and --dry-run,
-	// which 2e gave the read-only plan of FR-38.
+	// behaviour D-13 asks for, so it is implemented rather than pending; --dry-run,
+	// which 2e gave the read-only plan of FR-38; and --list with the four selectors it
+	// owns (--all, --fs, --state, --json), which 3a gave the basket listing of FR-50.
 	// What is left here is what the next substages still owe.
 	for _, argv := range [][]string{
-		{"--list"},
 		{"--restore", "id"},
 		{"--purge"},
 		{"--fsck"},
 		{"--init", "/tmp"},
-		{"--all", "--list"},
+		{"--restore", "--path", "/tmp/x"},
+		{"--restore", "--to", "/tmp/x"},
+		{"--purge", "--older-than", "1d"},
+		{"--fsck", "--compact"},
 	} {
 		_, err := parseArgs(argv)
 		if err == nil {

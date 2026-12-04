@@ -25,12 +25,39 @@ of the `rm` option surface: `-f -i -I -r -R -d -v --`, `--interactive=MODE`,
 `--preserve-root[=all]`, `--no-preserve-root`, `--dry-run`, `--help`, `--version` and
 the leading-hyphen hint.
 
-What this build does not have is the basket's own machinery — `--list`, `--restore`,
-`--purge`, `--fsck`, `--init` and their filters (stages 3 and 4). Those options
-**parse and then refuse** with `not implemented at this build stage`: an option that is
-accepted and then ignored changes what the user believes the run did, so the answer is
-an explicit refusal (FR-30, NFR-4), and `--help` names every one of them rather than
-describing behaviour that is not there.
+What this build does not have is the basket's own machinery that destroys or moves back:
+`--restore`, `--purge`, `--fsck`, `--init` and their filters (stages 3 and 4). Those
+options **parse and then refuse** with `not implemented at this build stage`: an option
+that is accepted and then ignored changes what the user believes the run did, so the
+answer is an explicit refusal (FR-30, NFR-4), and `--help` names every one of them rather
+than describing behaviour that is not there.
+
+`--list` is the one basket mode that answers, and it is read-only by construction: it
+prints the objects this filesystem's basket holds, which one of them a record still
+describes, and the two kinds of damage a basket can have — an object whose record says it
+is here but which is gone (`missing`), and an object that is here while no record accounts
+for it (`orphan`). It opens the basket for reading and creates nothing, so a listing of a
+filesystem that never had a basket says so and leaves the filesystem as it found it
+(FR-50, FR-51).
+
+Under the table the program prints one summary line, and its shape is part of the answer:
+`<N> entries, <size> bytes, trash: <path>, free: <bytes>`. `<N>` and `<size>` count the
+rows above it, including the rows marked `missing` — those objects are gone from the basket
+while their records are not, and the record is what the listing is about. `trash:` names the
+basket the rows came from, `free:` is bytes available on its filesystem, `?` where the
+filesystem would not answer.
+
+`--list --json` prints one JSON object per line, with the field names of the journal. Its
+names are escaped with the journal's byte convention, and a reader outside this program has
+to know it: every byte of a name above `0x7F` is written as `\u00XX`, so `\u00e9` in the
+output is the single byte `0xE9`, not U+00E9 — which on disk would be `0xC3 0xA9`. A file
+name is a byte string (NFR-8), and this is the only escaping that keeps the line valid JSON
+*and* returns the same bytes, so an `id` read here can be given back to `--list` or
+`--restore` unchanged. A general-purpose JSON decoder hands back code points instead: to
+recover the name, map each escape in `U+0080..U+00FF` back to one byte. The same applies to
+`src` and to `trash`, the basket path: all three are paths, and a path that lies about one
+byte is a path to somewhere else. The remaining fields (`utc`, `type`, `mode`, `err`) are
+written by this program from a fixed alphabet, so they arrive as plain ASCII.
 
 Development stages are gated by an independent subagent review, see
 [AGENTS.md](AGENTS.md); results are recorded in `docs/reviews.md`.

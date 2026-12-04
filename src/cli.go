@@ -208,76 +208,6 @@ func optionByShort(c byte) *optionSpec {
 	return nil
 }
 
-// removalOnlyOptions are the removal-behaviour options that a mode option
-// rejects (FR-2b).
-var removalOnlyOptions = []string{
-	"-r", "-d", "-i", "-I", "--interactive",
-	"--one-file-system", "--allow-mounted-subtrees", "--fail-fast", "--dry-run",
-}
-
-// modePairRule states when an option that carries a mode selector is accepted.
-type modePairRule struct {
-	id     string
-	permit func(mode) bool
-	hint   string // used when no mode option was given at all (FR-2c)
-}
-
-// modePairRules covers the options that only make sense next to a specific mode
-// (FR-2b, FR-2c).
-var modePairRules = []modePairRule{
-	{"-f", func(m mode) bool { return m == modeRemove || m == modeRestore || m == modePurge || m == modeInit }, ""},
-	{"-v", func(m mode) bool { return m == modeRemove || m == modeInit }, ""},
-	{"--json", func(m mode) bool { return m == modeList }, "option --json requires --list"},
-	{"--all", func(m mode) bool { return m == modeList || m == modeRestore || m == modePurge },
-		"option --all requires --list, --restore or --purge"},
-	{"--fs", func(m mode) bool { return m == modeList }, "option --fs requires --list"},
-	{"--state", func(m mode) bool { return m == modeList }, "option --state requires --list"},
-	{"--path", func(m mode) bool { return m == modeRestore }, "option --path requires --restore"},
-	{"--to", func(m mode) bool { return m == modeRestore }, "option --to requires --restore"},
-	{"--older-than", func(m mode) bool { return m == modePurge }, "option --older-than requires --purge"},
-	{"--compact", func(m mode) bool { return m == modeFSCK }, "option --compact requires --fsck"},
-}
-
-// checkOptionConflicts enforces the combination rules of FR-2a, FR-2b and
-// FR-2c. It is pure logic over the parsed command line, so it is implemented
-// and tested here, before the parser that will call it lands in stage 1.
-func checkOptionConflicts(o *options) error {
-	ms := o.activeModes()
-	if len(ms) > 1 {
-		// Canonical order keeps the wording deterministic: the later option is
-		// reported as the one that "cannot be combined with" the first one.
-		return newUsageError("option %s cannot be combined with %s", ms[len(ms)-1].id, ms[0].id)
-	}
-	m := modeRemove
-	if len(ms) == 1 {
-		m = ms[0].mode
-	}
-
-	if m != modeRemove {
-		for _, id := range removalOnlyOptions {
-			if o.value(id) {
-				return newUsageError("option %s cannot be combined with %s", ms[0].id, id)
-			}
-		}
-	}
-
-	for _, r := range modePairRules {
-		if !o.value(r.id) || r.permit(m) {
-			continue
-		}
-		if m == modeRemove {
-			if r.hint == "" {
-				// -f and -v are always meaningful for the rm-compatible mode,
-				// so no rule can reach this branch with an empty hint.
-				return nil
-			}
-			return newUsageError("%s", r.hint)
-		}
-		return newUsageError("option %s cannot be combined with %s", r.id, ms[0].id)
-	}
-	return nil
-}
-
 // specialOption reports the informational options that end option parsing where they
 // appear (corpus: f-then-version, help-then-bogus): they print and exit 0, they never
 // reach an operation, and so they are neither in the list of options this build acts
@@ -312,6 +242,11 @@ var implementedOptions = map[string]bool{
 	"--preserve-root":          true, // FR-4, the failsafe pair and the =all refusal
 	"--no-preserve-root":       true, // FR-4, D-13: parsed and deliberately without effect
 	"--allow-mounted-subtrees": true, // FR-29
+	"--list":                   true, // FR-50, the basket listing of 3a
+	"--all":                    true, // FR-2c, FR-50: widens --list to the whole basket
+	"--fs":                     true, // FR-50, whose filesystem's basket to list
+	"--state":                  true, // FR-50, the state filter of --list
+	"--json":                   true, // FR-50, JSONL out of --list
 	"--dry-run":                true, // FR-38, the read-only plan of 2e
 	"---presume-input-tty":     true, // FR-58, hidden; forges only the terminal answer
 }
@@ -399,10 +334,38 @@ func parseArgs(argv []string) (*options, error) {
 	}
 
 	if unimplemented {
+		// Two mode options on one line is an FR-2a conflict, and it is the fact about
+		// this line: `trash --list --restore` answered "not implemented at this build
+		// stage" until 3a made the first of them real, which sent the user to wait for a
+		// later stage over a command line that stays wrong afterwards. Only the conflict
+		// between modes is pulled ahead of the stage refusal. The other combination
+		// messages are not, because they would advertise what this build does not have:
+		// `--path /tmp/x` alone answering "option --path requires --restore" implies
+		// --restore is built, while the note in --help says it is not. The stage refusal
+		// is the honest answer for any line with a pending option in it.
+		if ms := o.activeModes(); len(ms) > 1 {
+			return nil, modeConflictError(ms)
+		}
 		return nil, errNotImplemented
 	}
+	// The mode is decided by checkOptionConflicts, not here: two mode options are an
+	// FR-2a conflict that has to be reported before any of them is allowed to run, and a
+	// mode picked here would be a mode chosen before the line was known to be legal.
+	// Until that check has run, the parsed line means "remove", which is what it meant
+	// before stage 3 existed.
 	o.mode = modeRemove
 	return o, nil
+}
+
+// resolveMode is the single place the effective mode is written, and run calls it only
+// after the combination rules have been satisfied. It is the same fact
+// checkOptionConflicts computed a moment earlier, kept in the one field the dispatch
+// reads so that no mode function has to re-derive which option selected it.
+func (o *options) resolveMode() {
+	o.mode = modeRemove
+	if ms := o.activeModes(); len(ms) == 1 {
+		o.mode = ms[0].mode
+	}
 }
 
 // apply records the effect one occurrence of an option has on the parsed options. The
@@ -492,6 +455,22 @@ func (o *options) apply(id string, value string, hasValue bool) error {
 		// FR-58. The option forges one answer to one question — the one FR-13 asks about
 		// stdin — and nothing else; newPrompter is where it takes effect.
 		o.presumeInputTTY = true
+
+	case "--all":
+		o.all = true
+	case "--fs":
+		// FR-50: which filesystem's basket --list reads. Stored as written and resolved
+		// in listTargetPath through an open descriptor, the way the directory of an
+		// operand is resolved before a move (L-10): a mount point is chosen by the object
+		// the path leads to, not by the spelling, so `--fs=/mnt/link` means the
+		// filesystem the link points at. Resolving textually would have answered about a
+		// filesystem the caller did not name — including the empty basket of the
+		// filesystem the link itself stands on, which is an exit 0 and no data.
+		o.fsPath = value
+	case "--state":
+		o.state = value
+	case "--json":
+		o.jsonOut = true
 	}
 	return nil
 }

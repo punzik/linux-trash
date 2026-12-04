@@ -244,6 +244,134 @@ MUTANTS = [
         ('\tif err := check(displayPath, opened); err != nil {\n\t\tcloseFD(fd)\n\t\treturn dirAbsent, err',
          '\tif err := check(displayPath, opened); err != nil && false {\n\t\tcloseFD(fd)\n\t\treturn dirAbsent, err'),
     ], ""),
+
+# Stage 3a: `--list` (FR-50, FR-51): twenty rows, one per property the mode owns, and each
+# row is the property rather than a line: the plan (§5) numbered M29 for the journal read
+# and left the rest of the range to the later sub-stages, so the numbering here continues
+# from M29 without borrowing meanings that belong to 3b and 3c.
+#
+# One of these was found by the tests, not before them: the first draft printed the five
+# columns of FR-50 and no mark at all, which is FR-51 unimplemented and looked green until
+# TestListMarksMissingAndOrphan asked to see the mark. That is what M33 is for.
+    # M29: the journal is a log, and the state of an object is its *last* record. Keeping
+    # the first one instead leaves every moved object at `staged`, which is the state the
+    # plan of D3-1 says no mode but --fsck may see.
+    ("M29-list-counts-rows-not-objects", "src/index.go",
+     '\t\t\t\tout[string(rec.ID)] = rec\n',
+     '\t\t\t\tif _, seen := out[string(rec.ID)]; !seen {\n\t\t\t\t\tout[string(rec.ID)] = rec\n\t\t\t\t}\n', ""),
+    # FR-51 mark 1: an object no longer in the basket is marked `missing`. The mutant keeps
+    # the record's own state, so the line looks ordinary while the object is gone.
+    ("M33-list-never-marks-missing", "src/list.go",
+     '\t\tif rec.State != stateError {\n\t\t\titem.missing = !names[id]\n\t\t}',
+     '\t\tif rec.State != stateError && false {\n\t\t\titem.missing = !names[id]\n\t\t}', ""),
+    # FR-51 mark 2, and the definition of `orphan` this file documents: a settled record
+    # does not account for an object. Making settled records live leaves the object
+    # described by a journal that says it is somewhere else.
+    ("M34-list-marks-settled-as-live", "src/list.go",
+     '\t\treturn ok && (rec.State == stateStaged || rec.State == stateTrashed || rec.State == stateError)',
+     '\t\treturn ok && (rec.State == stateStaged || rec.State == stateTrashed || rec.State == stateError || rec.State == stateRestored)', ""),
+    # The promise the read-only mode makes: a listing of an empty filesystem must not
+    # create the basket it just said was absent. Opened for writing, the mode has a
+    # side effect on every path it touches.
+    ("M35-list-creates-the-basket", "src/list.go",
+     '\tdirs, err := openTrashDirsReadOnly(sel.root)',
+     '\tdirs, err := openTrashDirs(sel.root)', ""),
+    # NFR-8 through the machine-readable listing. The journal has a type for strings that
+    # are bytes, and the listing prints its two paths with it; a plain Go string goes
+    # through encoding/json, which substitutes U+FFFD for a byte it cannot decode. The
+    # output stays valid JSON — that is why the mutant needs a name with a byte no decoder
+    # can map, and why it is the `id` that hurts: it is the argument --restore takes.
+    ("M36-list-json-lossy-strings", "src/listprint.go",
+     '\t\t\t"id":    byteString(it.id),\n\t\t\t"src":   byteString(it.src),',
+     '\t\t\t"id":    it.id,\n\t\t\t"src":   it.src,', ""),
+    # `--fs` names a place, and the journal's `src` values name places resolved by the
+    # kernel. Dropping the resolution leaves the mount table matched against the path as
+    # typed: through a symlink onto another filesystem the listing reports the basket the
+    # symlink *lives* in — empty, with exit 0 — while the records name the other one.
+    # This is the shape of the L-4 bug (`--fs=/nope`) again, one step further: a wrong
+    # basket that looks like an empty one.
+    ("M37-list-fs-selector-not-resolved", "src/listfs.go",
+     '\t\tresolved, err := resolvedFDPath(fd)\n\t\tif err != nil {',
+     '\t\tresolved, err := resolvedFDPath(fd)\n\t\tresolved, err = path, error(nil)\n\t\tif err != nil {', ""),
+    # The scope of a listing without operands is the working directory, and an empty scope
+    # value is not neutral: an orphan's source path is empty, so swallowing the errno of
+    # getcwd widens the listing to precisely the objects the scope rule keeps out. Standing
+    # in a removed directory is how a user gets that errno (the reviewer's L-р5).
+    ("M38-list-swallows-the-scope-errno", "src/sys_linux.go",
+     '\treturn syscall.Getwd()',
+     '\tworking, _ := syscall.Getwd()\n\treturn working, nil', ""),
+    # D3-1: the state the journal wrote survives the FR-51 marks. Overwriting it is the
+    # shape the first draft had — a record of an interrupted operation printed as `missing`,
+    # which loses the one word that tells the user to run --fsck, and takes the object out
+    # of --state=staged.
+    ("M39-list-mark-overwrites-the-state", "src/list.go",
+     '\t\tif rec.State != stateError {\n\t\t\titem.missing = !names[id]\n\t\t}',
+     '\t\tif !names[id] {\n\t\t\titem.state, item.missing = stateMissing, true\n\t\t}', ""),
+    # L-15: the working directory is what the kernel says, not what $PWD claims. This is
+    # M37 one layer down -- M37 resolves an explicit --fs, this is the default when none was
+    # given -- and it survived that fix because the two halves of one rule live in different
+    # files. The mutant reproduces Go's own rule (os.Getwd takes $PWD whenever $PWD and `.`
+    # stat to one object), which is exactly what a shell that walked here through a symlink
+    # leaves behind. Written out instead of calling os.Getwd, because this file deliberately
+    # does not import os.
+    ("M40-list-scope-taken-from-pwd", "src/sys_linux.go",
+     '\treturn syscall.Getwd()',
+     '\tif p, ok := syscall.Getenv("PWD"); ok && p != "" {\n\t\tvar viaPWD, dot syscall.Stat_t\n'
+     '\t\tif syscall.Stat(p, &viaPWD) == nil && syscall.Stat(".", &dot) == nil &&\n'
+     '\t\t\tviaPWD.Dev == dot.Dev && viaPWD.Ino == dot.Ino {\n\t\t\treturn p, nil\n\t\t}\n\t}\n'
+     '\treturn syscall.Getwd()', ""),
+    # L-16: a source path with no directory part is damage, not a slice bound. Without the
+    # guard, listing a basket whose journal was edited by hand dies with a Go panic and exit
+    # 2 -- in the one command whose job is to report that damage (found in round 2).
+    ("M41-list-cuts-a-source-without-a-directory", "src/list.go",
+     '\ti := lastSlash(src)\n\tif i < 0 {\n\t\treturn ""\n\t}',
+     '\ti := lastSlash(src)', ""),
+    # D3-8: --json carries the fields of the record, not the subset the first draft found
+    # useful. Six fields less still prints valid JSONL, so nothing else would notice.
+    ("M42-list-json-drops-the-record-fields", "src/listprint.go",
+     '\t\tif it.details {\n\t\t\trec["uid"] = it.uid',
+     '\t\tif false {\n\t\t\trec["uid"] = it.uid', ""),
+    # Round 3 of the 3a review found seven edits that changed how the listing answers and
+    # left the whole suite green. Each row below is one of those edits, so the rule it
+    # breaks — sorting, the scope, the date column, the two states L-11 exists for — is now
+    # a failing test rather than a habit the code happens to keep.
+    ("M43-list-unsorted-output", "src/list.go",
+     '\tsort.Slice(items, func(i, j int) bool { return items[i].id < items[j].id })',
+     '\tsort.Slice(items, func(i, j int) bool { return false })', ""),
+    ("M44-list-scope-matched-by-prefix", "src/list.go",
+     '\t\t\tif dirPartOf(it.src) != cwd {',
+     '\t\t\tif !strings.HasPrefix(it.src, cwd) {', ""),
+    ("M45-list-loses-the-root-directory", "src/list.go",
+     '\tif i == 0 {\n\t\treturn "/"\n\t}',
+     '\tif i == 100 {\n\t\treturn "/"\n\t}', ""),
+    ("M46-list-human-date-column-constant", "src/listprint.go",
+     '\t\tfmt.Fprintf(stdout, "%s  %s  %s  %d  %s%s\\n", it.id, it.utc, it.typ, it.size, src, mark)',
+     '\t\tfmt.Fprintf(stdout, "%s  %s  %s  %d  %s%s\\n", it.id, "2000-01-01T00:00:00Z", it.typ, it.size, src, mark)', ""),
+    ("M47-list-orphan-date-not-the-object", "src/list.go",
+     '\t\t\titem.utc = time.Unix(st.Mtim.Sec, st.Mtim.Nsec).UTC().Format(time.RFC3339)',
+     '\t\t\titem.utc = time.Time{}.Format(time.RFC3339)', ""),
+    ("M48-list-error-record-marked-missing", "src/list.go",
+     '\t\tif rec.State != stateError {',
+     '\t\tif true {', ""),
+    ("M49-list-state-error-selects-nothing", "src/list.go",
+     '\tcase stateMissing:\n\t\treturn it.missing',
+     '\tcase stateMissing:\n\t\treturn it.missing\n\tcase stateError:\n\t\treturn false', ""),
+    # The third path of the JSON line: id and src were fixed in round 1 and the basket path
+    # survived as a plain string until round 3, because every fixture kept its scratch under
+    # an ASCII t.TempDir() and no test could reach the field with a byte in it.
+    ("M50-list-json-lossy-basket-path", "src/listprint.go",
+     '\t\t\t"trash": byteString(trashPath),',
+     '\t\t\t"trash": trashPath,', ""),
+    # L-20: an empty operand. The accident is `--list "$FILTER"` with the variable unset:
+    # the empty string is a substring of every path, and giving an operand switches off the
+    # working-directory scope, so the command answers about the whole basket.
+    ("M51-list-accepts-an-empty-operand", "src/list.go",
+     '\t\tif op == "" {\n\t\t\treturn reportError(fmt.Errorf("an empty operand names no object and would list the whole basket"), stderr)',
+     '\t\tif false && op == "" {\n\t\t\treturn reportError(fmt.Errorf("an empty operand names no object and would list the whole basket"), stderr)', ""),
+
+    ("M52-list-sorted-by-source-not-id", "src/list.go",
+     'sort.Slice(items, func(i, j int) bool { return items[i].id < items[j].id })',
+     'sort.Slice(items, func(i, j int) bool { return items[i].src < items[j].src })', ""),
 ]
 
 
@@ -387,6 +515,11 @@ def main():
     print("tree src/*.go md5: %s  %s" % (tree, "(must equal the repo hash: this is what the run mutates)"
                                           if tree == repo_hash else "*** DIFFERS FROM THE REPO ***"),
           flush=True)
+    # Differs means the copy is not this repository: either a leftover of an earlier run
+    # (what fresh_tree exists to prevent) or a repository that changed between the copy
+    # and this line. Either way every row below would be a statement about source the
+    # reader cannot find again.
+    stale_start = tree != repo_hash
 
     killed = survived = broken = 0
     survivors = []
@@ -414,11 +547,36 @@ def main():
     print("survived: %s" % (survivors or "none"), flush=True)
     print("broken  : %d" % broken, flush=True)
     after = tree_hash(REPO)
-    print("repo src/*.go md5 after : %s  %s" % (after, "(must equal the value above: the runner never writes here)"
-                                                if after == repo_hash else "*** THE RUNNER WROTE INTO THE REPO ***"),
-          flush=True)
+    moved = after != repo_hash
+    print("repo src/*.go md5 after : %s  %s" % (after,
+          "(must equal the value above: the runner never writes into the repository)"
+          if not moved else "*** CHANGED DURING THE RUN ***"), flush=True)
     clean_created(before)
     drop_scratch()
+
+    # The exit code has to carry the verdict. This function used to return nothing, so
+    # `gate.sh mutants` reported success with survivors, with a row whose pattern did not
+    # apply, and with a tree that was not the one being committed. A step that is green
+    # whatever happened is worse than no step at all: it is read as a check that ran.
+    failures = []
+    if stale_start:
+        failures.append("the copy was not the repository at start (%s != %s)"
+                        % (tree, repo_hash))
+    if moved:
+        failures.append("the repository changed while the run was going (%s != %s): these rows "
+                        "describe a tree that no longer exists, so the matrix has to be "
+                        "re-run on the final one" % (after, repo_hash))
+    if survivors:
+        failures.append("surviving mutant(s): %s" % ", ".join(survivors))
+    if broken:
+        failures.append("%d row(s) could not be applied" % broken)
+    if not matrix:
+        failures.append("no row matched, so nothing was tested")
+    for line in failures:
+        print("matrix failure: %s" % line, flush=True)
+    if failures:
+        return 1
+    return 0
 
 
 def drop_scratch():
@@ -429,4 +587,10 @@ def drop_scratch():
             print("scratch removed: %s" % path, flush=True)
 
 
-main()
+# Running on import is not an option: this file removes and recreates scratch directories
+# under /tmp, /dev/shm and /var/tmp, and a module that does that when imported will do it
+# for a linter, a shell completion, or an interactive session that only wanted to read
+# MUTANTS. It happened exactly that way — `importlib` used to count the rows started a full
+# run against the host.
+if __name__ == "__main__":
+    sys.exit(main())

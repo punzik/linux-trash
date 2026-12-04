@@ -3,3 +3,7 @@
 
 # Local clones of coreutils/gnulib used only for consulting the rm reference.
 /work/
+
+# Bytecode from importing scripts/*.py (for example to check that a mutation pattern is unique).
+# Left next to the script and never part of a commit.
+__pycache__/

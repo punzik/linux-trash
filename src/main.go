@@ -46,6 +46,11 @@ type modeFunc func(o *options, stdin io.Reader, stdout, stderr io.Writer) int
 // stage 3 and stay unregistered until then.
 var modes = map[mode]modeFunc{
 	modeRemove: removeMode,
+	// 3a adds the first mode that is not a removal. The rest of the table fills in as
+	// the sub-stages land, and an unlisted mode keeps refusing with errNotImplemented —
+	// that refusal is what --help promises, so the map and the note in --help are the
+	// same fact (pendingOptions reads implementedOptions, and the two must agree).
+	modeList: listMode,
 }
 
 // removeMode is the operand loop of the rm-compatible mode (FR-1, FR-36, FR-37).
@@ -253,6 +258,12 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if err := checkOptionConflicts(o); err != nil {
 		return reportError(err, stderr)
 	}
+	// The mode is chosen only now: the line is legal, so exactly one mode option can
+	// have been given, and the dispatch below has something true to read. Before stage 3
+	// every mode option was refused while still unimplemented, so this assignment had
+	// nothing to select and the line below would have been dead code — which is why it
+	// arrives with the first mode that can be dispatched rather than earlier.
+	o.resolveMode()
 	fn, ok := modes[o.mode]
 	if !ok {
 		diagf(stderr, "%v (mode %s)", errNotImplemented, o.mode)

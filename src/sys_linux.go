@@ -164,6 +164,39 @@ func fstatfsType(fd int) (uint64, error) {
 	return uint64(s.Type), nil
 }
 
+// fstatfsFreeBytes returns the space a filesystem has for an unprivileged writer on the
+// filesystem of an open descriptor: Bavail blocks of Bsize bytes. It lives here rather
+// than at the call site because this file is where the raw syscalls are kept, and the
+// syscall-discipline rules of AC-24 read it as the list of them.
+func fstatfsFreeBytes(fd int) (int64, error) {
+	var s syscall.Statfs_t
+	if err := syscall.Fstatfs(fd, &s); err != nil {
+		return 0, err
+	}
+	return int64(s.Bavail) * int64(s.Bsize), nil
+}
+
+// workingDirectory answers with the directory the kernel says the process is in, which
+// is the only form that can be compared with what the journal wrote.
+//
+// os.Getwd cannot be used for that. It takes $PWD literally whenever $PWD names an object
+// that stat() calls the same as `.` — its own source calls the rule a kludge — and a shell
+// that got here through a symlink is exactly that case: $PWD is `/srv/link`, the journal
+// says the object came from `/srv/real`, and the two are the same directory. Compared as
+// text they are different directories, so `--list` reports an empty basket with exit 0
+// about a basket that holds the object, and `--fs` picks the filesystem the symlink is on
+// rather than the one it points to. Both are the failure L-10 was written to prevent; the
+// move path never had it because it resolves the operand through an open descriptor
+// instead of trusting a path string.
+//
+// The other half of the reason is the failure mode: getcwd(2) answers ENOENT once the
+// directory has been unlinked. A read of /proc/self/fd would not fail there — it hands
+// back the stale path with " (deleted)" on the end, which is a scope that matches nothing,
+// and an empty scope is the one value that silently widens a listing to every orphan.
+func workingDirectory() (string, error) {
+	return syscall.Getwd()
+}
+
 // statfsNameLen returns f_namelen: the longest file name the filesystem
 // accepts, which is what the name truncation of FR-31 is measured against.
 func statfsNameLen(path string) (uint64, error) {
