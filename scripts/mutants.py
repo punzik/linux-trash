@@ -372,6 +372,119 @@ MUTANTS = [
     ("M52-list-sorted-by-source-not-id", "src/list.go",
      'sort.Slice(items, func(i, j int) bool { return items[i].id < items[j].id })',
      'sort.Slice(items, func(i, j int) bool { return items[i].src < items[j].src })', ""),
+
+    # 3b — --restore. Every one of these is a way the mode could write somewhere the user did
+    # not ask for, or say nothing when it did not write at all.
+    #
+    # The record of a restore keeps the path the object was trashed from (§3b, AC-20). Writing
+    # where it landed instead would make the journal claim a history the object never had, and
+    # a later --path selector would match a record that describes a different move.
+    ("M53-restore-writes-the-destination-into-the-record", "src/restoreops.go",
+     '\trec := it.rec\n\trec.UTC = ""',
+     '\trec := it.rec\n\trec.Src = byteString(joinOperandPath(target.dir, name))\n\trec.UTC = ""', ""),
+    # D3-17 and NFR-4: an absent basket is an answer, not a thing to build. The writable
+    # entry point creates the directory and its journal.
+    ("M54-restore-creates-the-basket-it-was-asked-to-read", "src/restore.go",
+     '\tdirs, err := openTrashDirsReadOnly(sel.root)',
+     '\tdirs, err := openTrashDirs(sel.root)', ""),
+    # D3-14: a settled record is history, not an instruction. Reaching the write with one
+    # means the refusal message disappears along with the refusal.
+    ("M55-restore-accepts-a-settled-record", "src/restoreops.go",
+     '\tcase stateRestored:\n\t\treturn errors.New("the object was already restored")',
+     '\tcase stateRestored:\n\t\tif !it.present {\n\t\t\treturn errors.New("the object is not in the basket")\n\t\t}\n\t\treturn nil', ""),
+    ("M56-restore-completes-a-staged-move", "src/restoreops.go",
+     '\t\treturn errors.New("operation did not complete (state staged), run --fsck")',
+     '\t\tif !it.present {\n\t\t\treturn errors.New("the object is not in the basket")\n\t\t}\n\t\treturn nil', ""),
+    # D3-12: a relative src is damage, and the alternative was to resolve it against the
+    # working directory — the object landing wherever the command happened to be typed.
+    ("M57-restore-resolves-a-relative-source-against-the-cwd", "src/restoreops.go",
+     '\tif !isRootedPath(src) {\n\t\tif src == "" {',
+     '\tif false {\n\t\tif src == "" {', ""),
+    # D3-15: restoring into the basket manufactures the orphan that --list has to report and
+    # that the next --purge would offer for deletion.
+    ("M58-restore-accepts-a-destination-inside-the-basket", "src/restoreops.go",
+     'for _, component := range strings.Split(path, "/") {',
+     'for _, component := range strings.Split("", "/") {', ""),
+    # FR-52: the refusal to guess a selection. Without it a bare --restore walks the whole
+    # basket, which is the one thing D-20 exists to prevent.
+    ("M59-restore-treats-no-selection-as-all", "src/restore.go",
+     '\tif len(o.operands) == 0 && !o.all && !o.value("--path") {',
+     '\tif false {', ""),
+    # D3-16: --all widens to the live records of the basket. Widening it to every record is
+    # how a journal of history becomes a list of write instructions.
+    ("M60-restore-all-selects-settled-records", "src/restore.go",
+     '\tfor id, rec := range records {\n\t\t\tif liveRecordState(rec.State) {\n\t\t\t\tadd(id)\n\t\t\t}\n\t\t}',
+     '\tfor id := range records {\n\t\t\tadd(id)\n\t\t}', ""),
+    # D3-20: --path compares whole components. A prefix match would take /x/one.txt as the
+    # selector for /x/one.txt.bak too, and restore an object the path did not name.
+    ("M61-restore-path-selector-matched-by-prefix", "src/restore.go",
+     '\treturn strings.HasPrefix(path, root+"/")',
+     '\treturn strings.HasPrefix(path, root)', ""),
+    # D3-17: the exit code is the union of the records' results. A run that reported success
+    # after a refusal is the one output a script cannot do anything with.
+    ("M62-restore-reports-success-after-a-refused-record", "src/restore.go",
+     '\treturn boolExit(failed > 0)\n}\n\n// refreshSelection',
+     '\treturn boolExit(false)\n}\n\n// refreshSelection', ""),
+    # The present flag is the directory's answer. Skipping it does not create a file — the
+    # kernel refuses — but it replaces "the object is not in the basket" with an errno about
+    # a path, which is the message the user cannot act on.
+    ("M63-restore-ignores-whether-the-object-is-there", "src/restoreops.go",
+     '\tcase stateTrashed:\n\t\tif !it.present {',
+     '\tcase stateTrashed:\n\t\tif false {', ""),
+    # D3-13: `.` and `..` are not object names, and refusing them in the reader is what keeps
+    # the write in restoreops.go from ever being handed one.
+    ("M64-journal-reader-accepts-a-dot-as-an-id", "src/index.go",
+     '\tif id == "" || id == "." || id == ".." {',
+     '\tif id == "" {', ""),
+    # FR-53 spells the free name with the counter starting at one; AC-20 names .restored-1.
+    # The loop below would retry the same name forever if the counter were removed entirely,
+    # so the mutant shifts the sequence rather than dropping it.
+    ("M65-restore-free-name-starts-at-two", "src/restoreops.go",
+     '\tfor n := 1; ; n++ {',
+     '\tfor n := 2; ; n++ {', ""),
+    # The two descriptors of the rename: basket is the source, the opened parent is the
+    # destination. Reversing them moves the object back into the basket and reports success.
+    ("M66-restore-reverses-the-rename", "src/restoreops.go",
+     '\t\trerr := renameNoReplace(dirs.uidFD, id, parentFD, name)',
+     '\t\trerr := renameNoReplace(parentFD, name, dirs.uidFD, id)', ""),
+    # D3-17 with an unknown id: the user who named three objects gets three answers, and the
+    # ones that cannot be honoured are the reason for the exit code.
+    ("M67-restore-forgets-the-ids-it-could-not-find", "src/restore.go",
+     '\tfor _, id := range unknown {\n\t\tdiagf(stderr, "%s", (&restoreFailure{id: id, reason: unknownIDReason(id)}).Error())\n\t\tfailed++\n\t}',
+     '\tfor _, id := range unknown[:0] {\n\t\tdiagf(stderr, "%s", (&restoreFailure{id: id, reason: "no such entry in the basket"}).Error())\n\t\tfailed++\n\t}', ""),
+    # D3-11: --path= and --to= are accidents with a shell variable, not selectors.
+    ("M68-restore-accepts-an-empty-option-value", "src/restore.go",
+     '\t\tif o.value(id) && optEmpty[id] == "" {',
+     '\t\tif o.value(id) && optEmpty[id] == "never written" {', ""),
+    # D3-21: a --path that matched nothing names something concrete, and silence with exit 0
+    # would leave the user to find out by looking.
+    ("M69-restore-is-silent-about-a-path-that-matched-nothing", "src/restore.go",
+     '\tif unmatchedPath != "" {\n\t\tdiagf(stderr, "%s", unmatchedPath)\n\t\tfailed++\n\t}',
+     '\tif unmatchedPath != "" {\n\t\tdiagf(stderr, "%s", unmatchedPath)\n\t}', ""),
+    # AC-20's journal half: the record must actually say `restored`, or the object is back and
+    # the basket still claims it — a discrepancy --list would report as `missing`.
+    ("M70-restore-leaves-the-record-trashed", "src/restoreops.go",
+     '\tif err := journal.journalCommitted(rec, stateRestored); err != nil {',
+     '\tif err := journal.journalCommitted(rec, stateTrashed); err != nil {', ""),
+    # D3-22: the selection is re-resolved under the journal lock. A mutation here is a
+    # command acting on what it remembered before the lock existed, which is the shape of
+    # the race where a name has been freed and taken by an unrelated object in the meantime.
+    ("M71-refresh-selection-kept-the-record-from-before-the-lock", "src/restore.go",
+     '\t\tit.rec = rec\n\t\tit.present = present[id]',
+     '\t\tit.rec.ID = rec.ID\n\t\tit.present = present[id]', ""),
+    ("M72-refresh-selection-kept-the-object-it-thought-was-there", "src/restore.go",
+     '\t\tit.present = present[id]\n\t\trefreshed = append(refreshed, it)',
+     '\t\trefreshed = append(refreshed, it)', ""),
+    ("M73-refresh-selection-dropped-a-record-that-was-gone", "src/restore.go",
+     '\t\t\tlost = append(lost, id)\n\t\t\tcontinue',
+     '\t\t\tcontinue', ""),
+    # FR-53's <N> is a count, not a decoration: the next candidate must be built from the
+    # name the record carries, not from the candidate that just failed, or the third restore
+    # of one basename stacks suffixes (.restored-1.restored-2) and the object lands somewhere
+    # the user did not read.
+    ("M74-restore-stacks-the-free-name-suffix", "src/restoreops.go",
+     '\t\tnext, ok := restoredName(target.name, n)',
+     '\t\tnext, ok := restoredName(name, n)', ""),
 ]
 
 

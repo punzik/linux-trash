@@ -26,13 +26,13 @@ of the `rm` option surface: `-f -i -I -r -R -d -v --`, `--interactive=MODE`,
 the leading-hyphen hint.
 
 What this build does not have is the basket's own machinery that destroys or moves back:
-`--restore`, `--purge`, `--fsck`, `--init` and their filters (stages 3 and 4). Those
+`--purge`, `--fsck`, `--init` and their filters (stages 3 and 4). Those
 options **parse and then refuse** with `not implemented at this build stage`: an option
 that is accepted and then ignored changes what the user believes the run did, so the
 answer is an explicit refusal (FR-30, NFR-4), and `--help` names every one of them rather
 than describing behaviour that is not there.
 
-`--list` is the one basket mode that answers, and it is read-only by construction: it
+`--list` is the basket read on its own, and it is read-only by construction: it
 prints the objects this filesystem's basket holds, which one of them a record still
 describes, and the two kinds of damage a basket can have — an object whose record says it
 is here but which is gone (`missing`), and an object that is here while no record accounts
@@ -59,8 +59,60 @@ recover the name, map each escape in `U+0080..U+00FF` back to one byte. The same
 byte is a path to somewhere else. The remaining fields (`utc`, `type`, `mode`, `err`) are
 written by this program from a fixed alphabet, so they arrive as plain ASCII.
 
-Development stages are gated by an independent subagent review, see
-[AGENTS.md](AGENTS.md); results are recorded in `docs/reviews.md`.
+## Bringing an object back
+
+`--restore` takes an object out of the basket and puts it back where its record says it
+came from. It needs to be told what to restore — one or more ids, `--restore=<id>`,
+`--path=<original path>` or `--all` — and it says so rather than guessing
+(FR-52). Ids come from `--list`, and `--list --json` is the way to read them out of a
+script.
+
+```sh
+trash --list --all
+trash --restore 261204130842-notes.txt      # back to the path it was trashed from
+trash --restore --all
+trash --restore --to=/tmp/z 261204130842-notes.txt
+```
+
+The rules worth knowing before you rely on it:
+
+* **Nothing is overwritten.** If something already sits at the path the object returns to,
+  the restore is an error, the object stays in the basket, and the message names the flag
+  that would change the answer: `-f` puts it next to what is in the way as
+  `<name>.restored-1` (FR-53). A symbolic link in the way counts as something sitting
+  there; the object is never moved *through* it. The suffix counts up — `.restored-2`,
+  `.restored-3` — and stops at the file-name limit: a name so long that even one suffix
+  does not fit is refused (`no free name left in '<directory>'`) rather than truncated.
+* **No directories are created.** The object returns to the directory it came from; if that
+  directory is gone, that is the error, and `--to=<dir>` is how you name a directory that
+  does exist. `--to` has to be an existing directory, and neither `--to` nor a record can
+  put an object inside a trash directory: the destination is checked where it is, so a
+  basket, a basket on another filesystem and a symlink that walks into one are all refused.
+  The check is on the resolved path's components, so an ordinary directory that merely has
+  the trash name — `~/proj/.trash/` you made yourself — is refused as a destination too.
+  That is the same price the removal side pays (X-11), and renaming the directory, or the
+  basket with `TRASH_DIRNAME`, is the way round it. Restoring into the basket would leave an
+  object there that no record accounts for, which is the discrepancy `--list` reports as an
+  orphan and a later `--purge` would be offered for deletion.
+* **A record is trusted only while it is true.** The object has to be in the basket, its
+  `mode` and modification time come back because the same inode moves, and its owner is
+  whoever restored it. A record of an interrupted (`staged`) or failed (`error`) operation,
+  or one in a state this program does not know, is refused with the reason and a pointer to
+  `--fsck`: a mode that writes is not allowed to guess its way past a journal that
+  contradicts the directory.
+* **It reads the basket, it does not build one.** Asking for a restore on a filesystem that
+  never had a basket changes nothing. `--restore --all` on a basket that holds nothing says
+  so in one line (`nothing to restore: …`) and exits 0; an id or a `--path` that the basket
+  has no record of is an error, because those name one thing and silence would not be an
+  answer about it.
+* **Success is silent**, like `rm`. Errors go to stderr and name the id they are about; one
+  record that cannot be restored does not stop the others, and the exit code says that not
+  everything asked for was done (D3-17).
+* **An option's value is written with `=`**: `--to=/tmp/z`, `--path=/srv/notes`. A space
+  there is not an argument position — `--to /tmp/z` leaves `--to` without a value and the
+  path becomes an id — so the answer is `option '--to' requires an argument` and nothing is
+  moved. `rm` takes both forms; this build accepts one, and refuses loudly rather than
+  quietly restoring something else.
 
 ## Build and test
 

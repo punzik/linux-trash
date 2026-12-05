@@ -51,6 +51,10 @@ var modes = map[mode]modeFunc{
 	// that refusal is what --help promises, so the map and the note in --help are the
 	// same fact (pendingOptions reads implementedOptions, and the two must agree).
 	modeList: listMode,
+	// 3b adds the first mode that writes at a path the journal named. It is registered
+	// here and in implementedOptions at the same moment, because --help's note and the
+	// mode's absence are the same fact told twice.
+	modeRestore: restoreMode,
 }
 
 // removeMode is the operand loop of the rm-compatible mode (FR-1, FR-36, FR-37).

@@ -64,8 +64,10 @@ func TestUnregisteredModesRefuse(t *testing.T) {
 	if _, ok := modes[modeList]; !ok {
 		t.Fatal("modeList is not registered; substage 3a owns it")
 	}
+	if _, ok := modes[modeRestore]; !ok {
+		t.Fatal("modeRestore is not registered; substage 3b owns it")
+	}
 	for _, argv := range [][]string{
-		{"--restore", "id"},
 		{"--purge"},
 		{"--fsck"},
 		{"--init", "/tmp"},

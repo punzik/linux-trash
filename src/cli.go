@@ -243,6 +243,9 @@ var implementedOptions = map[string]bool{
 	"--no-preserve-root":       true, // FR-4, D-13: parsed and deliberately without effect
 	"--allow-mounted-subtrees": true, // FR-29
 	"--list":                   true, // FR-50, the basket listing of 3a
+	"--restore":                true, // FR-52, the basket restore of 3b
+	"--path":                   true, // FR-52, which recorded source path to restore
+	"--to":                     true, // FR-53, the directory to restore into
 	"--all":                    true, // FR-2c, FR-50: widens --list to the whole basket
 	"--fs":                     true, // FR-50, whose filesystem's basket to list
 	"--state":                  true, // FR-50, the state filter of --list
@@ -458,6 +461,24 @@ func (o *options) apply(id string, value string, hasValue bool) error {
 
 	case "--all":
 		o.all = true
+	case "--path":
+		// The value is the original path a record must have been trashed from (FR-52). An
+		// empty value is refused by the mode rather than here: the parser's rule (X-25) is
+		// that an option given without an argument is an error, and --path= does have an
+		// argument, it just happens to be the empty string — which selects nothing. Silent
+		// selection of nothing is the accident the mode refuses, not the parser.
+		o.path = value
+	case "--to":
+		// An existing directory the object is placed into instead of the one the journal
+		// recorded (FR-53).
+		o.to = value
+	case "--restore":
+		// FR-52 gives an id two spellings, as an operand and as the value of --restore, so
+		// they are stored the same way and a line with both selects the union of what they
+		// name. --restore with no value only selects the mode.
+		if hasValue && value != "" {
+			o.operands = append(o.operands, value)
+		}
 	case "--fs":
 		// FR-50: which filesystem's basket --list reads. Stored as written and resolved
 		// in listTargetPath through an open descriptor, the way the directory of an

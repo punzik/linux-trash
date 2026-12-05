@@ -289,6 +289,41 @@ func TestIndexRefusesAnIDWithASeparator(t *testing.T) {
 	}
 }
 
+// TestIndexRefusesADotAsAnID is D3-13: `.` and `..` are not names of objects, they are the
+// directory itself and its parent, so a record holding one cannot describe anything that
+// exists. The reader is where this ends, not the three places that use the id: `--list`
+// would otherwise print the parent directory as a missing object, and `--restore` renames
+// by id, so such a record is the shortest path from a damaged journal to a write outside
+// the basket.
+func TestIndexRefusesADotAsAnID(t *testing.T) {
+	root := t.TempDir()
+	d, err := openTrashDirs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.close()
+	var body string
+	for _, id := range []string{".", ".."} {
+		body += `{"v":1,"id":"` + id + `","src":"/x","state":"trashed","utc":"2026-01-01T00:00:00Z","uid":1,"gid":1,"mode":"0644","type":"file","size":1,"dev":1,"ino":1,"nlink":1}` + "\n"
+	}
+	if err := os.WriteFile(filepath.Join(d.uidPath, indexName), []byte(body), indexFileMode); err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	got, err := readIndex(d.uidFD, &stderr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Errorf("a dot id was accepted: %v", got)
+	}
+	for _, line := range []string{"skipping malformed line 1", "skipping malformed line 2"} {
+		if !strings.Contains(stderr.String(), line) {
+			t.Errorf("diagnostics = %q, want %q", stderr.String(), line)
+		}
+	}
+}
+
 // TestIndexRecordsTheObjectUIDIncludingZero is the minor-1 regression: the writer used
 // to replace UID == 0 with its own uid, so a root-owned operand recorded uid=1000 —
 // a uid/gid pair no lstat produces (FR-41).

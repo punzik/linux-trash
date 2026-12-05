@@ -257,6 +257,25 @@ func (j *indexJournal) journalFailed(rec indexRecord, reason error) error {
 	return j.append(rec)
 }
 
+// usableObjectID says whether an id read from the journal can name an object in the
+// basket directory. Three things cannot, and all three are refused here rather than at the
+// places that use the id, because the list of consumers grows by one every sub-stage and an
+// id that reaches a path is already too late to review:
+//
+//   - the empty id, which would give every such line one identity under "last one wins";
+//   - an id containing a separator, refused since 1c for the reason N-g gives;
+//   - `.` and `..`, which are not names of anything: inside `<uid>/` they are the directory
+//     itself and its parent, so a record holding one describes an object that cannot exist,
+//     and `--list` would print the parent directory as a missing object (D3-13). `--restore`
+//     takes the id from the same journal and turns it into one component of a rename, so an
+//     id like this is the shortest path from a damaged journal to a write outside the basket.
+func usableObjectID(id byteString) bool {
+	if id == "" || id == "." || id == ".." {
+		return false
+	}
+	return !strings.ContainsRune(string(id), '/')
+}
+
 // readIndex returns the logical state of every id in the journal (FR-44): the last
 // record with that id wins, a line that cannot be parsed is skipped with the
 // message FR-44 dictates, and the rest of the file is still read.
@@ -300,7 +319,7 @@ func readIndex(dirFD int, stderr io.Writer) (map[string]indexRecord, error) {
 			var rec indexRecord
 			if err := json.Unmarshal([]byte(text), &rec); err != nil {
 				diagf(stderr, "index: skipping malformed line %d", line)
-			} else if rec.ID == "" || strings.ContainsRune(string(rec.ID), '/') {
+			} else if !usableObjectID(rec.ID) {
 				// Without an id a record cannot be part of the history of anything, and
 				// the "last one wins" rule would give all such lines one identity. An id
 				// with a separator is the same class of damage: 1c and 3 turn it into one
