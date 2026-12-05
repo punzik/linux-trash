@@ -209,7 +209,7 @@ Gate: AC-19 целиком; `--state`, `--fs`, `--json` — по FR-50; NFR-9 (`
 дрейфа корпуса; hygiene. Тестовый слой: фикстура корзины собирается **программой**
 (перемещением), а не пишется руками, иначе проверяется формат, которого продукт не пишет.
 
-### 3b — `--restore` (FR-52, FR-53, FR-54; AC-20) — собран, проверен, ждёт ревью
+### 3b — `--restore` (FR-52, FR-53, FR-54; AC-20) — закрыт: `400cb3b`, тег `stage-3b`
 
 Возврат в `src`, запись `restored`; занятая цель → ошибка FR-53; `-f` →
 `<basename>.restored-<N>`; `--to=<dir>`; `--path=<orig>`; отсутствие выбора → текст FR-52.
@@ -624,6 +624,10 @@ exit 1. Второе — `scripts/dupecomments.sh` как шаг `dupecomments` 
 которого *начинается* с селектора; `M58` после правки major перестал находить паттерн
 (функция `insideBasket` ушла, правило переехало в `destinationInBasket`) и был переведён
 на новое место без смены смысла.
+
+**Чем закрыт.** Ревью: раунд 1 FAIL (major — цель из `src` записи не проверялась на
+«внутри корзины»; minors — снимок до `flock` и устаревший D3-2), раунд 2 PASS; журнал —
+`docs/reviews.md`. Коммит `400cb3b`, тег `stage-3b` (2026-12-05).
 
 **Gate 3b** (`bash scripts/gate.sh gate`, контейнер) на том же дереве: suite, test2, race,
 corpus, retry, baseline, portbuild, docrefs, dupecomments, nfr9, ac15, disk — «every step
