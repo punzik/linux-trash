@@ -112,8 +112,10 @@ The rules worth knowing before you rely on it:
 * **An option's value is written with `=`**: `--to=/tmp/z`, `--path=/srv/notes`. A space
   there is not an argument position — `--to /tmp/z` leaves `--to` without a value and the
   path becomes an id — so the answer is `option '--to' requires an argument` and nothing is
-  moved. `rm` takes both forms; this build accepts one, and refuses loudly rather than
-  quietly restoring something else.
+  moved. This is not a difference from `rm`: `rm` has no option that requires a value, and
+  the two that take one (`--interactive`, `--preserve-root`) need `=` there too —
+  `rm --interactive bogus` and `rm --preserve-root bogus` treat `bogus` as a file, exactly as
+  this build treats it as an operand.
 
 ## Removing an object for good
 
