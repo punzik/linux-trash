@@ -27,6 +27,11 @@ var allowedSyscallNumbers = map[string]bool{
 	// list because a raw call with a number nobody reviewed is invisible to every rule
 	// here (AC-24), not because it can change anything: see isTerminal.
 	"syscall.SYS_IOCTL": true,
+	// The destructive half of 3c: unlinkat(2) relative to a descriptor the program holds.
+	// It joins the list for the same reason as the ioctl — an unaudited number is invisible
+	// to every rule here — and what makes it allowed is the flag word, which the audit
+	// below names a position for and checkUnlinkFlags in this file reads.
+	"syscall.SYS_UNLINKAT": true,
 }
 
 // rawSyscallLayout is what the guard knows about the argument layout of one syscall
@@ -74,6 +79,11 @@ var rawSyscallLayouts = map[string]rawSyscallLayout{
 	// fstatat(dirfd, path, statbuf, flags): reads, and the flags are query flags
 	// (AT_SYMLINK_NOFOLLOW), not access modes.
 	"sysFstatAt": {flagsArg: -1, kind: "", why: "a read; its flags are query flags", requestArg: -1},
+	// Syscall(nr, dirfd, path, flags): the flag word is the fourth argument of the call and
+	// it picks the operation — 0 removes a name, AT_REMOVEDIR removes an empty directory.
+	// One number, two operations, so the vocabulary is named and a rule has to read it, the
+	// way the open and rename words are (R9-1).
+	"syscall.SYS_UNLINKAT": {flagsArg: 3, kind: "unlink", requestArg: -1},
 	// ioctl(fd, request, argpointer): the request word is the whole meaning of the
 	// call. The program issues TCGETS and nothing else, and TCGETS copies the terminal's
 	// own settings into a buffer the caller owns — it cannot touch a file.
@@ -172,10 +182,18 @@ func rawSyscallLayoutsCrossCheck(allowed map[string]bool,
 					"%s is declared as a rename-style flag word, but only sysRenameat2 has a rule "+
 						"that requires RENAME_NOREPLACE", nr))
 			}
+		case "unlink":
+			// checked by checkUnlinkFlags below; the same assertion for the same reason —
+			// an audit that names a position no rule reads is R8-2 one level down.
+			if nr != "syscall.SYS_UNLINKAT" {
+				problems = append(problems, fmt.Sprintf(
+					"%s is declared as an unlink-style flag word, but only syscall.SYS_UNLINKAT has "+
+						"a rule that reads one", nr))
+			}
 		default:
 			problems = append(problems, fmt.Sprintf(
 				"%s has a flag word at argument %d with an unnamed vocabulary; each vocabulary needs "+
-					"a rule that reads it (open or rename)", nr, layout.flagsArg))
+					"a rule that reads it (open, rename or unlink)", nr, layout.flagsArg))
 		}
 	}
 	return problems

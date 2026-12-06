@@ -16,7 +16,7 @@ Approved): requirements `FR-*`, non-functional `NFR-*`, acceptance criteria
 
 ## Status
 
-Stage 2 of §15 is at its gate. The removal engine is from stage 1: an operand is
+Stage 3 of §15 is in progress. The removal engine is from stage 1: an operand is
 classified by `lstat`, checked (filesystem root, pseudo-filesystems, baskets, mounted
 subtrees), and moved into `<fs-root>/.trash/<uid>/` by one
 `renameat2(RENAME_NOREPLACE)` with a journal record around it. Stage 2 added the rest
@@ -25,12 +25,13 @@ of the `rm` option surface: `-f -i -I -r -R -d -v --`, `--interactive=MODE`,
 `--preserve-root[=all]`, `--no-preserve-root`, `--dry-run`, `--help`, `--version` and
 the leading-hyphen hint.
 
-What this build does not have is the basket's own machinery that destroys or moves back:
-`--purge`, `--fsck`, `--init` and their filters (stages 3 and 4). Those
+What this build does not have is the rest of the basket's own machinery: `--fsck` and
+`--init` with their filters (stages 3 and 4). Those
 options **parse and then refuse** with `not implemented at this build stage`: an option
 that is accepted and then ignored changes what the user believes the run did, so the
 answer is an explicit refusal (FR-30, NFR-4), and `--help` names every one of them rather
-than describing behaviour that is not there.
+than describing behaviour that is not there. The note is derived from the parser's own
+list, so an option leaves it the day the stage that implements it lands.
 
 `--list` is the basket read on its own, and it is read-only by construction: it
 prints the objects this filesystem's basket holds, which one of them a record still
@@ -113,6 +114,49 @@ The rules worth knowing before you rely on it:
   path becomes an id — so the answer is `option '--to' requires an argument` and nothing is
   moved. `rm` takes both forms; this build accepts one, and refuses loudly rather than
   quietly restoring something else.
+
+## Removing an object for good
+
+`--purge` is the only place in this program where anything is deleted. It takes what the
+basket holds — one or more ids, `--all`, or `--older-than=<N>d|<N>h|<N>m` — removes those
+objects and closes their records, and the basket stops describing them (FR-55).
+
+```sh
+trash --list --all
+trash --purge 261204130842-notes.txt   # one id; the question still comes
+trash --purge --all
+trash --purge --older-than=30d         # what the journal says is 30 days old
+```
+
+The rules worth knowing before you rely on it:
+
+* **It asks before it removes, and one question covers the whole selection** — including
+  ids named on the command line, because the answer is about what will be gone, not about
+  how the selection was written: `trash: purge 2 objects (1 of them missing), 4096 bytes? `.
+  `-f` is the answer "yes" and asks nothing. Without it, where stdin is not a terminal the
+  run refuses (`refusing to purge: stdin is not a terminal (use -f)`) and leaves every file
+  where it is (D3-23).
+* **A record that is already damage is removed like any other.** An object whose file is
+  gone is purged too — closing the record is the point — and the question counts it as an
+  object without promising bytes for it, so the answer is never about something that is not
+  there (D3-24, D3-25).
+* **`--older-than` judges the journal, not the file.** It reads the recorded `utc`, so a
+  record whose time cannot be read is reported and left out of that selection rather than
+  assumed old; an explicit id or `--all` takes it anyway (D3-26).
+* **A directory is removed whole.** Files are unlinked one by one and directories bottom-up
+  through the basket's own descriptor, with `O_NOFOLLOW` on every child: a symbolic link is
+  unlinked and never followed, `..` never comes out of a directory listing, and a failure in
+  the middle leaves the object where it was and says where it stopped (D3-27).
+* **The record is closed after the object is gone, under the journal's lock.** The snapshot
+  is taken under `flock`, the object is unlinked, the basket directory is fsynced, and only
+  then is the record written as `purged` with a new `utc` and the original `src` kept. If
+  that last write fails, the run says the object is gone but the index could not be updated
+  and names `--fsck` — it does not report a success the journal cannot back (D3-22, D3-4).
+* **It reads the basket, it does not build one.** A filesystem that never had a basket says
+  so (`nothing to purge: … does not exist`) and exits 0, and so does a selection that holds
+  nothing. An id the basket has no record of is an error naming that id, one record that
+  cannot be purged does not stop the others, and the exit code says that not everything
+  asked for was done.
 
 ## Build and test
 

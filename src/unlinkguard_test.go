@@ -59,11 +59,13 @@ var deletionPatterns = []string{
 	"O_TRUNC",
 }
 
-// deletionAllowed lists the exact "file:pattern" pairs that may appear. Stage 3
-// adds e.g. "purge.go:RemoveAll" (FR-55) and "index.go:os.Rename" for the
-// compact rewrite (FR-45). Nothing may join the list without a specification
-// change, and the list must stay empty until then.
-var deletionAllowed = map[string]bool{}
+// deletionAllowed is the whole destructive surface of the product (AC-24, NFR-4): the two
+// unlinkat primitives of --purge, and nothing else until 3d adds --fsck --compact. A key names
+// one call, not a class of them; nothing joins it without a specification change.
+var deletionAllowed = map[string]bool{
+	"sys_linux.go:SYS_UNLINK#1": true,
+	"sys_linux.go:SYS_UNLINK#2": true,
+}
 
 type deletionSite struct {
 	file       string
@@ -381,9 +383,7 @@ func TestNoDeletionCallsOutsideAllowedFiles(t *testing.T) {
 				h.file, h.line, h.text, h.sample, h.key())
 		}
 	}
-	if len(deletionAllowed) != 0 {
-		t.Errorf("the allow-list must be empty until stage 3 adds --purge/--fsck, got %v", deletionAllowed)
-	}
+	// Pinned as a literal in TestDeletionSurfaceIsPinned, the way journalOpenKeys is below.
 	// The other allow-list opened at stage 1b with exactly one entry: the append-only
 	// journal. What it may contain is written here as a literal rather than as "not
 	// empty", so a second destructive open has to change this line too — a reviewed

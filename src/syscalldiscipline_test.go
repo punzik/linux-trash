@@ -288,12 +288,20 @@ func syscallDisciplineViolations(t *testing.T, dir string) []string {
 		violations = append(violations, checkNoreplaceFlag(info, typePkg, c.flags, c.pos)...)
 	}
 
+	// The unlinkat primitives of --purge: the number is allow-listed, and what makes it
+	// allowed is the flag word, so every raw call to it is audited the way the rename is
+	// (unlinkflagrule_test.go holds the rule; D3-5 holds the file it belongs in).
+	violations = append(violations, unlinkFlagViolations(info, typePkg, fset, astFiles)...)
+
 	// No name the syscall rules recognise may be shadowed by a local declaration, and
 	// the syscall number may only be known where it is defined. The list is derived
 	// from the allow-list rather than written out, because a local
 	// `sysFstatAt := uintptr(87)` — unlink on x86-64 — passed every rule while the two
 	// hand-picked names were the only ones protected (R9-1).
-	protected := map[string]bool{"renameNoreplace": true, "renameNoReplace": true}
+	// The flag words of the raw calls are protected the same way: a local
+	// `atRemoveDir := uintptr(0)` would keep the call site looking correct while changing
+	// what it removes, exactly as a local renameNoreplace would for the rename.
+	protected := map[string]bool{"renameNoreplace": true, "renameNoReplace": true, "atRemoveDir": true}
 	for name := range allowedSyscallNumbers {
 		if i := strings.LastIndexByte(name, '.'); i >= 0 {
 			name = name[i+1:] // "syscall.SYS_OPENAT" -> the member name

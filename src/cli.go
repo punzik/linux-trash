@@ -221,39 +221,6 @@ func specialOption(id string) bool {
 	return false
 }
 
-// implementedOptions lists the options whose behaviour this build acts on. Everything
-// else that parses is recorded and then reported as not implemented: the rule that
-// decides it is the same one the removal path follows (FR-30, NFR-4), because an option
-// that is accepted but ignored changes what the user believes the run did.
-//
-// The name says what the list means, not which stage wrote it: `-i` came from stage 1 and
-// `--interactive` from stage 2, and the question they decide is the same one --help and
-// the parity harness ask of every entry — does this option do anything yet?
-var implementedOptions = map[string]bool{
-	"-f":                       true,
-	"-i":                       true, // FR-13, the questions of 1c3
-	"-I":                       true, // FR-14, the one-time question of 2c
-	"--interactive":            true, // FR-3, FR-13, the WHEN values of 2c
-	"-r":                       true,
-	"-d":                       true,
-	"-v":                       true,
-	"--fail-fast":              true, // FR-36, the loop stops on the first error
-	"--one-file-system":        true, // FR-15
-	"--preserve-root":          true, // FR-4, the failsafe pair and the =all refusal
-	"--no-preserve-root":       true, // FR-4, D-13: parsed and deliberately without effect
-	"--allow-mounted-subtrees": true, // FR-29
-	"--list":                   true, // FR-50, the basket listing of 3a
-	"--restore":                true, // FR-52, the basket restore of 3b
-	"--path":                   true, // FR-52, which recorded source path to restore
-	"--to":                     true, // FR-53, the directory to restore into
-	"--all":                    true, // FR-2c, FR-50: widens --list to the whole basket
-	"--fs":                     true, // FR-50, whose filesystem's basket to list
-	"--state":                  true, // FR-50, the state filter of --list
-	"--json":                   true, // FR-50, JSONL out of --list
-	"--dry-run":                true, // FR-38, the read-only plan of 2e
-	"---presume-input-tty":     true, // FR-58, hidden; forges only the terminal answer
-}
-
 // parseArgs implements the rm-compatible grammar (FR-1, FR-2, FR-3): getopt semantics
 // that were verified against rm 9.11.
 //
@@ -472,6 +439,14 @@ func (o *options) apply(id string, value string, hasValue bool) error {
 		// An existing directory the object is placed into instead of the one the journal
 		// recorded (FR-53).
 		o.to = value
+	case "--older-than":
+		// FR-55: how old an entry has to be for --purge to take it. Stored as written and
+		// read by the mode, the way --state and --fs are: the parser's rule (X-25) is that
+		// an option given without an argument is an error, and `--older-than=` does have an
+		// argument, it just happens to be the empty string — which would select everything.
+		// The mode refuses the empty value rather than the parser, for the same reason
+		// --path= does.
+		o.older = value
 	case "--restore":
 		// FR-52 gives an id two spellings, as an operand and as the value of --restore, so
 		// they are stored the same way and a line with both selects the union of what they

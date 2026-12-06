@@ -67,8 +67,8 @@ func TestUnregisteredModesRefuse(t *testing.T) {
 	if _, ok := modes[modeRestore]; !ok {
 		t.Fatal("modeRestore is not registered; substage 3b owns it")
 	}
+	// 3c registered --purge, so it left this list; --fsck and --init are what is left.
 	for _, argv := range [][]string{
-		{"--purge"},
 		{"--fsck"},
 		{"--init", "/tmp"},
 	} {

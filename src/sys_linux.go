@@ -8,10 +8,17 @@ import (
 // Low-level Linux primitives for the trash engine. Only what directory-relative,
 // non-destructive operations need (FR-27, FR-30, NFR-4).
 //
-// Deliberately absent: any rename variant without RENAME_NOREPLACE, unlink,
-// rmdir and truncate. A rename that replaces its destination destroys data just
+// Deliberately absent: any rename variant without RENAME_NOREPLACE, rmdir and
+// truncate. A rename that replaces its destination destroys data just
 // like unlink does, so it must not be reachable from the move path (AC-24).
 // Name selection is protected against that by RENAME_NOREPLACE.
+//
+// Since 3c this file also holds the two destructive primitives of --purge
+// (unlinkNameFD and removeEmptyDirFD). They live here rather than next to their caller
+// for the same reason renameNoReplace does: the guard reads the flag word of a raw call
+// at the call site, and a flag that reaches the kernel through a parameter is a flag no
+// rule can vouch for. purgeops.go is what decides *which* of the two an object gets, and
+// that decision is one screen a reviewer can read (NFR-4, D3-5).
 
 // Kernel constants that the syscall package does not export.
 const (
@@ -24,6 +31,12 @@ const (
 	// renameNoreplace is RENAME_NOREPLACE from linux/fs.h: the destination is never
 	// replaced, which is the guarantee NFR-1 and FR-30 rest on.
 	renameNoreplace = 1
+	// atRemoveDir is AT_REMOVEDIR from linux/fs.h: unlinkat(2) removes a directory
+	// instead of a name, and only an empty one (the kernel answers ENOTEMPTY otherwise).
+	// It is a package-level constant for the same reason renameNoreplace is: the rule that
+	// reads the flag word of a raw call resolves an identifier, and a bare 0x200 at the
+	// call site is a number nobody reviewed (AC-24, R8-2).
+	atRemoveDir = 0x200
 )
 
 // definedSyscallNumbers reports whether the port table provides both numbers. When
@@ -105,6 +118,47 @@ func renameNoReplace(oldDirFD int, oldName string, newDirFD int, newName string)
 	_, _, errno := syscall.Syscall6(sysRenameat2, uintptr(oldDirFD),
 		uintptr(unsafe.Pointer(op)), uintptr(newDirFD), uintptr(unsafe.Pointer(np)),
 		renameNoreplace, 0)
+	if errno != 0 {
+		return errno
+	}
+	return nil
+}
+
+// unlinkNameFD removes one name relative to dirFD. This is the destructive half of the
+// engine and the only way --purge reaches it (FR-30, NFR-4). The flag word is the literal
+// 0, which unlinkat(2) documents as "remove a name": the call cannot remove a directory,
+// cannot follow a symbolic link (the name itself is removed, never its target) and cannot
+// reach anything the descriptor does not name.
+func unlinkNameFD(dirFD int, name string) error {
+	p, err := syscall.BytePtrFromString(name)
+	if err != nil {
+		return err
+	}
+	_, _, errno := syscall.Syscall(syscall.SYS_UNLINKAT, uintptr(dirFD),
+		uintptr(unsafe.Pointer(p)), 0)
+	if errno != 0 {
+		return errno
+	}
+	return nil
+}
+
+// removeEmptyDirFD removes one directory relative to dirFD, and the kernel refuses unless
+// it is empty (ENOTEMPTY otherwise). It exists because D3-27 lets --purge take away a tree
+// that `-r` moved in with one rename: the files inside go through unlinkNameFD, the
+// directories bottom-up through this one, and a directory that is not empty is left where
+// it is rather than walked into.
+//
+// AT_REMOVEDIR is written as a package-level constant rather than as 0x200 at the call
+// site for the reason renameNoreplace is: the rule that reads the flag word of a raw call
+// resolves an identifier, and a number nobody named is a number no rule can vouch for
+// (AC-24, R8-2).
+func removeEmptyDirFD(dirFD int, name string) error {
+	p, err := syscall.BytePtrFromString(name)
+	if err != nil {
+		return err
+	}
+	_, _, errno := syscall.Syscall(syscall.SYS_UNLINKAT, uintptr(dirFD),
+		uintptr(unsafe.Pointer(p)), atRemoveDir)
 	if errno != 0 {
 		return errno
 	}

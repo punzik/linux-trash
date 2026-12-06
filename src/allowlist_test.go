@@ -85,6 +85,48 @@ func TestDeletionAllowListHasNoStaleEntries(t *testing.T) {
 	}
 }
 
+// unexcusedDeletionHits reports the deletion-pattern hits of dir that deletionAllowed does
+// not excuse. It is the textual half of the negative control in
+// TestGuardAcceptsLegitimateOpens: "no hits at all" stopped being the right question when
+// 3c put the two unlinkat primitives of --purge on the list, and what the control has to
+// prove is that nothing *else* is destructive (AC-24, D3-5).
+func unexcusedDeletionHits(t *testing.T, dir string) []string {
+	t.Helper()
+	hits, err := scanForDeletions(dir)
+	if err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	return notAllowed(deletionKeys(hits), deletionAllowed)
+}
+
+// TestDeletionSurfaceIsPinned is the stage-3 half of the discipline journalOpenKeys has:
+// the destructive surface of the product is written out as a literal here, so a third site
+// has to change this line too. An allow-list that only ever grows is a list nobody reads,
+// and the stage that adds --fsck --compact has to say what it added rather than inherit an
+// exemption (AC-24, NFR-4, D3-5). Staleness is a different check and lives elsewhere:
+// TestRenameIsAlwaysNoreplace runs allowListIsExact over the sites the guard really finds.
+func TestDeletionSurfaceIsPinned(t *testing.T) {
+	want := map[string]bool{
+		"sys_linux.go:SYS_UNLINK#1": true, // unlinkNameFD: flags 0, removes a name (FR-55)
+		"sys_linux.go:SYS_UNLINK#2": true, // removeEmptyDirFD: AT_REMOVEDIR, an empty directory (D3-27)
+	}
+	if len(deletionAllowed) != len(want) {
+		t.Fatalf("the destructive surface is %v, want %v", deletionAllowed, want)
+	}
+	for key := range want {
+		if !deletionAllowed[key] {
+			t.Errorf("%q is no longer allow-listed; the program cannot remove what --purge was "+
+				"asked to remove", key)
+		}
+	}
+	for key := range deletionAllowed {
+		if !want[key] {
+			t.Errorf("%q is allow-listed but is not part of the pinned surface; a new destructive "+
+				"site has to change this test too, so that it is a reviewed diff in two places", key)
+		}
+	}
+}
+
 // TestDeletionKeysSeparateIdenticalSites is the R6-2 regression: two calls of the same
 // kind in one file must not share an allow-list key, or allowing the first silently
 // allows the second.

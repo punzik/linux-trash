@@ -204,12 +204,12 @@ func TestParseArgsRefusesUnimplemented(t *testing.T) {
 	// which 2e gave the read-only plan of FR-38; --list with the four selectors it
 	// owns (--all, --fs, --state, --json), which 3a gave the basket listing of FR-50; and
 	// --restore with the two options it owns (--path, --to), which 3b gave the basket
-	// restore of FR-52. What is left here is what the next substages still owe.
+	// restore of FR-52; --purge with the selectors it owns (an id, --all, --older-than),
+	// which 3c gave the deletion of FR-55. What is left here is what the next substages
+	// still owe.
 	for _, argv := range [][]string{
-		{"--purge"},
 		{"--fsck"},
 		{"--init", "/tmp"},
-		{"--purge", "--older-than", "1d"},
 		{"--fsck", "--compact"},
 	} {
 		_, err := parseArgs(argv)
@@ -399,7 +399,7 @@ func TestNotImplementedStandsAlone(t *testing.T) {
 	// older than 2d: the build-stage report must not grow a line telling the user to read
 	// a --help that does not describe the missing behaviour yet (mutation m21 of the 2d
 	// review dropped this half of the rule and the suite stayed green).
-	code, _, errOut := runRemovedStrings([]string{"--purge"}, "")
+	code, _, errOut := runRemovedStrings([]string{"--fsck"}, "")
 	if code != exitFailure {
 		t.Errorf("exit = %d, want %d", code, exitFailure)
 	}

@@ -130,18 +130,52 @@
 
 ### D3-5. Разрешения guard'у — что именно добавляется
 
-`deletionAllowed` перестаёт быть пустым только в 3c, и ровно с такими ключами
-(формат — `<файл>:<паттерн>#<порядок>`, один вызов, не файл):
+`deletionAllowed` перестаёт быть пустым в 3c, и ровно с такими ключами (формат —
+`<файл>:<паттерн>#<порядок>`, один вызов, не файл):
 
 | Ключ | FR | Что удаляет |
 | --- | --- | --- |
-| `purge.go:syscall.Unlinkat#1` | FR-55 | объект корзины по `unlinkat(dirFD, name, 0)` |
-| `fsck.go:syscall.Unlinkat#1` | FR-45, FR-56 | временный файл компакции, если `rename` не состоялся |
+| `sys_linux.go:SYS_UNLINK#1` | FR-55 | `unlinkNameFD`: объект корзины, `unlinkat(dirFD, name, 0)` — снять имя |
+| `sys_linux.go:SYS_UNLINK#2` | FR-55 | `removeEmptyDirFD`: каталог обхода (D3-27), `unlinkat(dirFD, name, AT_REMOVEDIR)` — снять пустой каталог |
+| *ключа не ожидается* | FR-45, FR-56 | временный файл компакции, если `rename` не состоялся: 3d переиспользует `unlinkNameFD` из `sys_linux.go`, поэтому нового разрушающего места в `fsck.go` нет и allow-list не растёт. Сырой `SYS_UNLINKAT` в `fsck.go` запрещает правило места (`src/unlinkflagrule_test.go`), и если 3d всё же потребует собственный вызов, это правка правила с записью здесь, а не молчаливое добавление ключа |
+
+Паттерн в ключе — `SYS_UNLINK`, а не `syscall.Unlinkat`: текстовая половина guard'а ловит
+подстроку, и оба вызова записаны как `syscall.Syscall(syscall.SYS_UNLINKAT, …)`, то есть
+дают один и тот же паттерн, а различает их номер по счёту (`#1` и `#2`). Ключи берутся из
+сообщения guard'а: при срабатывании оно печатает ровно тот ключ, который надо вписать.
+
+**Почему `sys_linux.go`, а не `purgeops.go`.** Ранняя редакция этой секции обещала ключ
+`purgeops.go:syscall.Unlinkat#1`; код встал иначе, и по той же причине, по которой стоит
+запись журнала: разрушающий **примитив** живёт в файле примитивов — рядом с `openatDir`,
+`renameNoReplace` и открытием индекса (`sys_linux.go:O_APPEND|O_CREAT|O_WRONLY#1`), —
+потому что правило читает слово флагов **в месте вызова**, а место вызова обязано быть
+одним файлом, который ревьюер может прочитать целиком. `purgeops.go` — это решение «какому
+объекту какое место»: обход дерева, `O_NOFOLLOW` на каждом ребёнке, порядок
+`unlinkat` → `fsync` каталога → `purged`. Текстовая половина guard'а в нём не находит ни
+одного разрушающего паттерна, и это не дыра, а разделение: решение и примитив читают
+разные люди и в разное время. Обещание «весь список мест, где `--purge` что-то удаляет,
+помещается на один экран» (NFR-4) выполнено в том же виде: два ключа в таблице выше и две
+функции в `sys_linux.go`.
+
+Раскладка аргументов `syscall.SYS_UNLINKAT` в `rawsyscalllayout_test.go` читает
+**флаговое слово** — аргумент 3 вызова `Syscall(nr, dirfd, path, flags)` — с лексикой
+`unlink`: один номер означает и «удалить имя», и «удалить каталог», и правило без
+раскладки флагов не отличает одно от другого, это тот же R8-2, что заставил читать флаги у
+`openat` и `renameat2`. Правило — `checkUnlinkFlags` (`src/unlinkflagrule_test.go`): слово
+флагов обязано быть литералом `0` или пакетной константой `atRemoveDir` со значением
+`0x200`, а имя защищено от затенения локальным объявлением. Своего имени у этого бита в
+стандартной библиотеке нет — `syscall.AT_REMOVEDIR` не существует (проверка падает с
+`undefined`) — поэтому бит назван константой программы, по той же причине, что
+`renameNoreplace`. Плюс правило места: каждый сырой вызов `SYS_UNLINKAT` обязан стоять в
+`sys_linux.go`, поэтому `unlinkat` в другом файле — нарушение, даже если текстовый
+allow-list его не заметил.
 
 Никаких `RemoveAll`, никаких `O_TRUNC` в продукте, никаких «на всякий случай». Тест
-`TestNoDeletionCallsOutsideAllowedFiles` требует пустоты списка — эта правка трогает тест
-этапа 1, значит по `AGENTS.md` она проверяется отдельным субагентом и попадает в
-отчёт 3c отдельной строкой (тот же порядок, что с M13 на 2d).
+`TestNoDeletionCallsOutsideAllowedFiles` требовал пустоты списка — эта правка тронула тест
+этапа 1, значит по `AGENTS.md` она проверяется отдельным субагентом и попадает в отчёт 3c
+отдельной строкой (тот же порядок, что с M13 на 2d). Множество записей закреплено литералом
+в `TestDeletionSurfaceIsPinned` (`src/allowlist_test.go`), поэтому третья разрушающая
+точка — это дифф в двух местах, а не одна новая строка в карте.
 
 ### D3-6. `--fsck`: код возврата и «исправления» — принято, FR-56 (rev.29)
 
@@ -195,7 +229,7 @@ FR-50: валидный JSONL и никакой человек-текст в std
 | D3-21 | `--path`, под который ничего не попало | Ошибка, exit 1: `trash: no entry recorded from '<path>'`. `--path` называет конкретное место, как и `id`, а unknown `id` уже стоит exit 1; молчать при успешном коде означало бы оставить пользователя проверять глазами, вернулся ли объект. `--all` при пустой выборке — наоборот, exit 0: он называет область, а пустая область — полный ответ (D3-17 про отсутствующую корзину тот же) |
 | D3-22 | снимок журнала под блокировкой | Выборка `--restore` сделана до `flock`, а `flock` берётся только когда есть что восстанавливать. Под блокировкой журнал и корзина перечитываются, и каждая выбранная запись перечитывается по новому снимку: id, которого в журнале больше нет, становится unknown (тот же текст, что и у unknown до блокировки), а состояние судится по **свежей** записи. Иначе параллельное восстановление освободило бы имя, новое перемещение занял бы его (тот же `id` — та же секунда и то же имя), и `--restore` унёс бы чужой объект по пути чужой записи. Перемещение перечитывает журнал под тем же `flock` (прецедент в FR-32), и режим, который пишет, не может быть тем, кто это правило пропускает. Диагностика битой строки печатается один раз: перечитывание под блокировкой — с `io.Discard`. Под блокировку уходит **запись**, а не фильтр: `--path` отобрал id по прежнему снимку, и если за это окно освободившееся имя заняла новая запись, объект уедет по `src` из свежей записи, а не из той, что попадала под `--path`. Это выбранное молчание, а не недосмотр: переопределять смысл селектора задним числом хуже, чем восстановить объект туда, куда прямо сейчас говорит журнал |
 
-### D3-23…D3-26. Решения 3c, принятые до кода
+### D3-23…D3-27. Решения 3c, принятые до кода
 
 | ID | Вопрос | Решение и причина |
 | --- | --- | --- |
@@ -203,6 +237,7 @@ FR-50: валидный JSONL и никакой человек-текст в std
 | D3-24 | сколько объектов и сколько байтов в вопросе | Одна строка с количеством объектов и суммарным размером по записям `size`; записи без объекта (`missing`) в счёт **попадают**, но в размер не входят: у них нет байтов, и обещать освобождение того, чего уже нет, — значит соврать в строке, на которую человек отвечает. Для `missing` в строке стоит отдельная пометка. Причина попасть в счёт: удаляется запись, а не только содержимое, и пользователь вправе знать, что часть ответа — уже дырки в журнале |
 | D3-25 | объект, у которого запись есть, а файла в корзине нет | Удаляется наравне с живыми: `--purge` убирает запись корзины, а «файла нет» не отменяет, что запись лежит в `index.jsonl` и будет лежать там, пока её не уберут. Молча пропустить такую запись — значит оставить журнал с мусором и сделать `--fsck` обязательным продолжением каждой чистки |
 | D3-26 | `--older-than` и нечитаемый `utc` | Нечитаемый `utc` — повреждение записи: она **не** считается старой и не удаляется, а сообщается в stderr как повреждение (D3-12 про относительный `src` — тот же смысл: молчаливое «повреждение = подходит под селектор» удаляло бы объекты по принципу «авось»). `--all` такую запись тоже берёт: он называет область целиком, и отказ от повреждённой записи оставил бы её навсегда |
+| D3-27 | что `--purge` делает с объектом-каталогом (дерево, унесённое одним rename по FR-35) | **Обходит дерево и удаляет его целиком** (решение пользователя 2026-12-06). Файлы — `unlinkat(dirFD, name, 0)`, каталоги — `unlinkat(dirFD, name, AT_REMOVEDIR)` снизу вверх. Без этого `--purge --all` не очищал бы корзину: `unlinkat` с нулевыми флагами на каталоге отвечает `EISDIR`, то есть нетронутыми оставались бы ровно те объекты, которые чаще всего носят с `-r`. Ограничения, которые делают обход безопасным: объект открывается `O_NOFOLLOW` относительно дескриптора `<uid>`, каждый ребёнок резолвится **относительно этого дескриптора**, симлинки удаляются как симлинки и никогда не Follow-ятся, `..` в `readdir` не бывает, поэтому выйти за пределы корзины обход не может. `os.RemoveAll` по-прежнему запрещён (D3-5): разрушающий вызов один и тот же `syscall.Unlinkat` в одном файле, меняются только флаги — и именно их обязан прочитать guard (раскладка `kind: "unlink"`). Отказ обхода на середине оставляет объект на месте и сообщает, где он остановился: частичное удаление дерева не превращает его в «удалённый» |
 
 ## 3. Разбивка
 
@@ -253,7 +288,7 @@ mode/mtime, в журнале `restored`», занятая цель, `-f` → `.
 (перечитывание под блокировкой — D3-22); D3-2 оставлял в силе обещание chmod-ить по записи,
 что отменил D3-19 (внёс поправку в текст решения, а не перезаписал его).
 
-### 3c — `--purge` (FR-55, FR-54; AC-21) — первый легальный `unlink`
+### 3c — `--purge` (FR-55, FR-54; AC-21) — первый легальный `unlink`; реализован 2026-12-06, не закоммичен (тег `stage-3c` — после коммита)
 
 `--purge <id>...`, `--all`, `--older-than=<Nd|Nh|Nm>`; подтверждение D3-3; `-f`;
 `fsync` каталога; запись `purged`; D3-4. Сюда же — правка `deletionAllowed` (D3-5) и
@@ -276,6 +311,11 @@ Gate: AC-21 целиком; **ревью отдельным субагентом
 - **Разрушающий вызов один, и он в одном файле** (как `restoreops.go` для 3b): весь список
   мест, где `--purge` что-то удаляет, обязан помещаться на один экран, `fsync` каталога —
   до записи `purged`, а не после.
+  *(В коде вышло не «один вызов в `purgeops.go`», а два примитива в `sys_linux.go`:
+  `unlinkNameFD` для имени и `removeEmptyDirFD` для каталога обхода — D3-27 требует
+  снимать каталоги отдельным флагом, а правило флагов читает слово флагов в месте
+  вызова. Обещание «один экран» выполнено в том же виде: два ключа в `docs/allowlist.md`
+  и два вызова в одном файле. Разбор — D3-5 и отчёт 3c в §7.)*
 - **`deletionAllowed` перестанет быть пустым (D3-5)** — единственный за проект случай править
   охранку: вместе с `unlinkguard_test.go`, который требует пустоты. Ревьюер 3c смотрит именно
   щит: чтобы список нельзя было расширить молча (`TestDeletionAllowListIsExact`,
@@ -321,7 +361,7 @@ Gate: AC-12 целиком, включая root-половину (это пер�
 | --- | --- | --- | --- |
 | AC-19 | `--list` показывает ровно удалённый объект; human-таблица + итоговая строка; `--json` — только JSONL; фильтры | `src/list_test.go` — область и фильтры: TestAC19ListsExactlyTheMovedObject, TestAC19AllShowsBothDirectories, TestAC19Filters; `src/listtable_test.go` — форма человек-вывода: TestAC19HumanTableAndSummaryLine, TestAC19OrdersEntriesBytewise, TestAC19ScopeIsTheDirectoryNotAPrefixOfIt, TestDirPartOfForms; `src/listjson_test.go` — машинный вывод и байты: TestAC19JsonCarriesNoHumanText, TestAC19JsonCarriesTheRecordValues, TestAC19JsonIdSurvivesTheDocumentedDecoding, TestAC19JsonCarriesTheBasketPathBytes; `src/liststates_test.go` — состояние против пометки (L-11) и отказы: TestListReportsAnErrorRecordTheWayTheJournalLeftIt, TestStagedRecordSurvivesTheMissingMark, TestListSkipsSettledRecords, TestListSurvivesARelativeSourcePath, TestListRefusesAnEmptyOperand; `src/listdamage_test.go` — корзина, которой нельзя верить, и read-only: TestListMarksMissingAndOrphan, TestListDoesNotListTheJournal, TestListOnAbsentBasketIsNotAnError, TestListIsReadOnly, TestListRefusesUnsafeBasket, TestListNamesSurviveBytes, TestOrphanIsOutOfTheDefaultScope, TestJSONCarriesTheMarks; `src/listfs_test.go` — раздел, рабочий каталог, комбинации: TestListRefusesAnUnusableFSOption, TestListStateEmptyIsRefused, TestListConflictIsAnsweredBeforeTheStageRefusal, TestFSSelectorIsResolvedTheWayTheMoveResolves, TestFSSelectorOfAFileNamesItsFilesystem, TestUnreadableWorkingDirectoryIsAnError, TestWorkingDirectoryIsTheKernelPathNotPWD | 3a |
 | AC-20 | `--restore` возвращает ровно в `src` с `mode`/`mtime`, пишет `restored`; занятая цель → exit 1, объект в корзине; `-f` → `<name>.restored-1`; `--restore` без выбора → FR-52; `--to=/tmp/z` кладёт в `/tmp/z` | `src/restore_test.go` — круг, метаданные и журнал: TestAC20RestoreReturnsTheObjectToItsPlace (on place, mode+mtime, `restored` с исходным `src`), TestAC20RestoreOfADirectoryIsTheWholeTree, TestAC20RestoreUnderAFreeName (`.restored-1`, сосед цел), TestRestoreOccupiedDestinationIsAnErrorWithoutForce (текст FR-53, объект и запись целы), TestRestoreDirectoryWithoutForceRefusesTheOccupiedParent, TestRestoreNeedsNoSpecialPermissionsForAnotherUsersObject, TestRestoreLeavesNoTraceOnAMissingParent, TestRestoreTwiceInARowIsAnErrorOnTheSecondRun; `src/restorefree_test.go` — счётчик свободного имени: TestRestoreUnderTwoOccupiedNamesTakesTheSecondSuffix; `src/restoreto_test.go` — `--to`: TestAC20RestoreToAnotherDirectory, TestRestoreToDoesNotCreateDirectories, TestRestoreToRefusesTheBasket; `src/restoresel_test.go` — селекторы и коды (FR-52, D3-16, D3-17, D3-20, D3-21): TestRestoreWithoutASelectionIsFR52, TestRestoreNamesEveryUnknownIDItWasGiven, TestRestoreNamesAPathOperandAsTheWrongKindOfName, TestRestoreAllRestoresEveryLiveRecord, TestRestorePathSelectsTheRecordsOfOneSourcePath, TestRestorePathNamesAPathItHasNoRecordsFor, TestRestorePathSelectsOneFileAndNotItsNeighbours, TestRestoreSucceedsInSilenceIsD318, TestRestoreRejectsTheVerbosityOption, TestRestoreRefusesAnEmptyOptionValue, TestRestoreOfASymlinkReturnsASymlink, TestRestoreRoundTripPreservesBytesInTheName; `src/restoredamage_test.go` — журнал, которому нельзя верить (D3-10…D3-14, D3-19): TestRestoreRefusesARecordWithNoSourcePath, TestRestoreRefusesARelativeSource, TestRestoreWithToTakesOnlyTheNameFromARelativeSource, TestRestoreRefusesADotAsAnID, TestRestoreRefusesAStagedRecord, TestRestoreRefusesAnErrorRecord, TestRestoreRefusesARecordWithNoObject, TestRestoreRefusesAStateItDoesNotKnow, TestRestoreSelectorsSkipSettledRecords, TestRestoreReportsABrokenJournalLineAndKeepsGoing, TestRestoreOnAnAbsentBasketDoesNotCreateOne, TestRestoreLeavesTheBasketUsableAfterAFailure, TestRestoreDoesNotFollowASymlinkAtTheDestination, TestRestoreDoesNotTouchTheObjectMetadataFromTheRecord | 3b |
-| AC-21 | `--purge --all` без `-f` на не-TTY → exit 1, файлы целы | новый purge_test.go: TestAC21PurgeWithoutConfirmationOnNonTTYRefuses и позитивная половина (с `-f` объекты удалены, в индексе purged) | 3c |
+| AC-21 | `--purge --older-than=1d` на записи возрастом 2 дня (подменный `utc`) удаляет файл и дописывает `purged`; `--purge --all` на не-TTY без `-f` → exit 1, файлы целы; с `-f` → удалены; перечисленные `id` подтверждением тоже покрыты (rev.30, D3-23); запись `missing` попадает в счёт объектов и не попадает в сумму байтов (D3-24); запись с нечитаемым `utc` не удаляется `--older-than` и называется в stderr (D3-26) | `src/purge_test.go` — выбор, вопрос и код возврата: TestAC21PurgeWithoutConfirmationOnNonTTYRefuses, TestAC21PurgeWithForceAsksNothing, TestAC21PurgeAsksOnceForTheWholeSelection, TestAC21PurgeRemovesTheNamedObjectAndClosesTheRecord, TestAC21PurgeOlderThanTakesOnlyWhatIsOld, TestPurgeNeedsASelector, TestPurgeOfAnEmptyOperandListIsAUsageError, TestPurgeOfAnAbsentBasketIsNotAnError, TestPurgeAllOnAnEmptyBasketSaysSo, TestPurgeOfAnUnknownIDIsAnErrorPerRecord, TestParseOlderThanReadsTheThreeUnits, TestOlderThanRefusesAValueItCannotRead; `src/purgedamage_test.go` — журнал, которому нельзя верить (D3-24…D3-27): TestPurgeOfAMissingObjectClosesTheRecord, TestPurgeRefusesARecordThatIsNotATrash, TestPurgeOlderThanRefusesAnUnreadableStamp, TestPurgeOfADirectoryRemovesTheWholeTree, TestPurgeOfATreeDoesNotFollowASymlinkInsideIt, TestPurgeSelectionJudgesTheJournalUnderTheLock; `src/purge_test.go` — NFR-4: TestPurgeTouchesNothingThatWasNotNamed | 3c |
 | AC-22 | `--fsck --compact`: `trashed` сохранены, `restored`/`purged` убраны, размер индекса не больше исходного, после неё восстанавливается всё восстанавливаемое | новый fsck_test.go: TestAC22CompactKeepsTrashedDropsSettled, TestAC22IndexNotLargerAfterCompact, TestAC22EverythingRestorableAfterCompact | 3d |
 | AC-12 | `--init`: `.trash` `1777 root:root`, `<uid>` `0700`; небезопасная корзина → `unsafe trash directory ...`; не-root → отказ | новый init_test.go: TestAC12InitMakesStickyRootOwnedBasket (в unshare -m -r), TestAC12RefusesUnsafeBasket, TestAC12RefusesNonRoot | 3e |
 | AC-23 | `--list --restore x` → ошибка FR-2a; `--restore x -r` → ошибка; `--restore` без id/`--path`/`--all` → текст FR-52; `--purge` без операндов и без `--all`/`--older-than` → ошибка; `--all` без режимной опции → ошибка | таблица в `src/cli_test.go` существует; к ней добавляются кейсы, ожидающие тексты FR-2a и FR-52, а не errNotImplemented | 3f |
@@ -340,19 +380,25 @@ Gate: AC-12 целиком, включая root-половину (это пер�
 мутант на пустое место» не добавляется. Каждому мутанту нужен тест, который его убивает,
 и объявляется он в `scripts/mutants.py` в тот же день, что и тест.
 
-Нумерация: сейчас в матрице идентификаторы `M1`…`M74` и 100 мутантов: строка матрицы
-может менять не одно совпадение, а несколько (`counts`), поэтому мутантов больше, чем
-идентификаторов. `M23` был снят на этапе 1 (мутант над
-*формулировкой* диагностики, после D-26 нестоящий полного прогона), и новый смысл на него
-не надевается: читатель лога, видящий `M23`, должен видеть то же, что видел перед этим.
-По той же причине `M32` остался vacant: 3a брала номера подряд за планировавшимся `M29`, и
-освободившийся номер не передаётся следующему смыслу — дешевле дырка в нумерации, чем одно
-и то же имя с двумя значениями в двух логах.
+Нумерация: в матрице **117 строк** — 82 с идентификаторами `M1`…`M91`, 24 строки
+`2d-m1`…`2d-m24` со stage 2d и 11 строк `2e-m1`…`2e-m11` со stage 2e. Две чужие нумерации
+живут в том же файле и с `M…` не пересекаются, поэтому строки этапа 3 всегда номеруются
+подряд в своей. Порядок строк в файле — порядок прогона, и он не равен порядку номеров:
+`2e-m10` стоит после `2e-m11`. Строка матрицы может менять не одно совпадение, а несколько
+(`counts`), поэтому число правок больше, чем число строк.
+
+Дыры в `M…`-нумерации и их причины: `M23` снят на этапе 1 (мутант над *формулировкой*
+диагностики, после D-26 нестоящий полного прогона); `M24`/`M25` были зарезервированы под
+3c в этой таблице и смысла не наделились — строки `--purge` получили `M75`…`M91`, потому
+что 3a и 3b уже заняли номера подряд; `M26`/`M27` сняты на ревью 3b; `M28` и `M30` ждут
+3d, `M31` — 3e; `M32` vacant. Освободившийся номер следующему смыслу не передаётся:
+читатель лога, видящий `M24`, должен видеть то же, что видел перед этим, — то есть ничего.
+Дырка в нумерации дешевле, чем одно имя с двумя значениями в двух логах.
 
 | ID | Что ломает | Чем убивается | Этап |
 | --- | --- | --- | --- |
-| `M24-purge-ignores-confirmation` | `--purge` на не-TTY без `-f` удаляет вместо отказа | AC-21: файлы целы, exit 1 | 3c |
-| `M25-purge-unlinks-the-uid-dir` | удаляет каталог `<uid>` вместо объекта | guard + тест «лишние объекты целы» | 3c |
+| `M24` | *vacant, смысл не назначается*: зарезервирован под 3c до кода, но 3a и 3b уже заняли номера подряд, и строки `--purge` получили `M75`…`M91`. Переносить смысл на `M24` задним числом нельзя: в логах 3a/3b этого идентификатора нет, а в логе 3c он означал бы другое | — | 3c |
+| `M25` | *vacant, смысл не назначается*: то же правило нумерации, что у `M24`. Смысл «удаляет каталог `<uid>` вместо объекта» закрыт тестом `TestPurgeTouchesNothingThatWasNotNamed` и строкой `M89` (селектор-операнд, расширенный до всей корзины) | — | 3c |
 | `M26-restore-overwrites-destination` | *снята, смысл не назначается*: мутант требует вместо `renameat2(RENAME_NOREPLACE)` обычный `rename`, то есть нового разрушающего вызова в `sys_linux.go` — того, чего guard этапа не пропустит. Смысл закрыт другими строками: `M66` (переставленные дескрипторы rename) и `M65` (нумерация свободного имени) | — | 3b |
 | `M27-restore-drops-the-mode` | *снята, смысл не назначается*: D3-19 решил, что `mode` из записи не применяется вовсе (тот же inode приносит его сам), поэтому «не применить mode» больше не поломка. Ветка закрыта тестом `TestRestoreDoesNotTouchTheObjectMetadataFromTheRecord`, мутант над ним смысла не имеет | — | 3b |
 | `M28-compact-drops-trashed` | `--compact` выбрасывает `trashed` | AC-22: после компакции объекты восстанавливаются | 3d |
@@ -402,6 +448,23 @@ Gate: AC-12 целиком, включая root-половину (это пер�
 | `M72-refresh-selection-kept-the-object-it-thought-was-there` | присутствие объекта в корзине не перечитывается под блокировкой | TestRefreshSelectionKeepsTheObjectThatWentAway | 3b |
 | `M73-refresh-selection-dropped-a-record-that-was-gone` | исчезнувшая запись не сообщается и не влияет на код возврата | TestRefreshSelectionJudgesTheJournalUnderTheLock | 3b |
 | `M74-restore-stacks-the-free-name-suffix` | следующий кандидат строится из имени неудавшегося кандидата: `.restored-1.restored-2` вместо `.restored-2` | TestRestoreUnderTwoOccupiedNamesTakesTheSecondSuffix | 3b |
+| `M75-purge-deletes-without-asking` | `--purge` удаляет вместо отказа на не-TTY без `-f` (D3-23) | TestAC21PurgeWithoutConfirmationOnNonTTYRefuses, TestAC21PurgeAsksOnceForTheWholeSelection, TestPurgeOfAMissingObjectClosesTheRecord | 3c |
+| `M76-purge-asks-even-with-force` | вопрос задаётся и под `-f` (AC-21 rev.30: `-f` — это и есть ответ «да») | TestAC21PurgeWithForceAsksNothing и ещё 11 | 3c |
+| `M77-purge-promises-bytes-for-an-object-that-is-gone` | в вопросе обещаются байты объекта, которого уже нет (D3-24) | TestPurgeOfAMissingObjectClosesTheRecord, TestPurgeTouchesNothingThatWasNotNamed | 3c |
+| `M78-purge-leaves-the-record-of-an-object-that-is-gone` | запись без объекта не закрывается (D3-25) | TestPurgeOfAMissingObjectClosesTheRecord | 3c |
+| `M79-purge-accepts-a-record-that-is-not-a-trash` | улаженная запись перестаёт быть историей и становится инструкцией | TestPurgeRefusesARecordThatIsNotATrash, TestPurgeSelectionJudgesTheJournalUnderTheLock | 3c |
+| `M80-purge-older-than-takes-every-record` | отсечка `--older-than` берёт всю корзину | TestAC21PurgeOlderThanTakesOnlyWhatIsOld | 3c |
+| `M81-purge-older-than-treats-an-unreadable-stamp-as-old` | нечитаемый `utc` считается «достаточно старым» (D3-26) | TestPurgeOlderThanRefusesAnUnreadableStamp | 3c |
+| `M82-purge-reads-the-hours-as-minutes` | единицы FR-55 перепутаны: `12h` становится 12 минутами | TestParseOlderThanReadsTheThreeUnits | 3c |
+| `M83-purge-walks-a-tree-ignoring-the-type-it-read` | обход дерева не доверяет типу из `readdir` и снимает подкаталог как имя | TestPurgeOfADirectoryRemovesTheWholeTree | 3c |
+| `M84-purge-removes-the-tree-root-with-the-wrong-flag` | корень дерева снимается `unlinkat` с нулевым словом флагов и отвечает `EISDIR` | TestPurgeOfADirectoryRemovesTheWholeTree, TestPurgeOfATreeDoesNotFollowASymlinkInsideIt | 3c |
+| `M85-purge-forgets-the-ids-it-could-not-find` | неизвестный id не сообщается и не влияет на код возврата | TestPurgeOfAnUnknownIDIsAnErrorPerRecord | 3c |
+| `M86-purge-reports-success-after-a-refused-record` | часть объектов не удалена, а код — 0 | TestPurgeOfAnUnknownIDIsAnErrorPerRecord, TestPurgeRefusesARecordThatIsNotATrash | 3c |
+| `M87-purge-treats-no-selection-as-all` | `--purge` без селектора чистит корзину вместо отказа (FR-55) | TestPurgeNeedsASelector, TestPurgeOfAnEmptyOperandListIsAUsageError | 3c |
+| `M88-purge-accepts-an-empty-older-than` | `--older-than=` принимает пустое значение (D3-11, X-25) | TestOlderThanRefusesAValueItCannotRead | 3c |
+| `M89-purge-operand-selector-widened-to-the-whole-basket` | операнд-ид начинает выбирать всю корзину (NFR-4, AC-24) | TestPurgeTouchesNothingThatWasNotNamed и ещё 5 | 3c |
+| `M90-purge-allow-list-names-the-wrong-occurrence` | ключ allow-list называет не то место, и второе разрушающее место перестаёт быть разрешённым | TestDeletionSurfaceIsPinned, TestNoDeletionCallsOutsideAllowedFiles, TestRenameIsAlwaysNoreplace, TestGuardAcceptsLegitimateOpens | 3c |
+| `M91-purge-names-the-removedir-flag-wrongly` | `atRemoveDir` перестаёт быть `AT_REMOVEDIR`: правило флагов красное, а каталог не снимается | TestRenameIsAlwaysNoreplace, TestGuardAcceptsLegitimateOpens, TestPurgeOfADirectoryRemovesTheWholeTree, TestPurgeOfATreeDoesNotFollowASymlinkInsideIt | 3c |
 
 ## 6. Gate подэтапа
 
@@ -646,6 +709,136 @@ passed»; retry — PASS (окно коллизий живое).
 
 **Хвост, найденный по дороге и не тронутый здесь:** форма `--opt значение` с пробелом
 парсером не поддерживается (`--to /tmp/z`), и это касается не только `--to` — см. §8.
+
+### 3c — `--purge` (FR-55, FR-54; AC-21)
+
+**Что сделано.** Первый режим, который удаляет объект, и первый легальный `unlink` в
+продукте. Круг замкнут: перемещение → `--purge <id>` → объекта в корзине нет, запись в
+`index.jsonl` закрыта состоянием `purged` с сохранённым `src` и новым `utc` (FR-41, FR-55).
+Селекторы — операнд-`id`, `--all`, `--older-than=<N>d|<N>h|<N>m` (три единицы FR-55, только
+цифры, переполнение отказом); объединение, а не приоритет, по той же причине, что у
+`--restore`. `--older-than` судит по `utc` записи, а не по `mtime` объекта (D3-26).
+Подтверждение (D3-23) предшествует удалению при **любой** выборке, включая перечисленные
+`id`: вопрос один на всю выборку, `-f` снимает его, не-TTY без `-f` — отказ `refusing to
+purge: stdin is not a terminal (use -f)` с exit 1 и целыми файлами. Каталог-объект удаляется
+целиком (D3-27): файлы через `unlinkat(dirFD, name, 0)`, каталоги снизу вверх через
+`unlinkat(..., AT_REMOVEDIR)`; `os.RemoveAll` остаётся запрещённым, безопасность даёт
+дескриптор, а не текст пути. Неизвестный id сообщается по записи и влияет на код возврата;
+отсутствующая корзина — не ошибка (`nothing to purge: '<path>' does not exist`, exit 0);
+пустая область говорит об этом же (`nothing to purge: '<path>' holds no objects`).
+
+**Порядок записи (D3-22, D3-4).** Снимок берётся под `flock` журнала: `openIndex` →
+`readIndex` → `basketNames` → выборка → вопрос → `unlinkat` → `fsync` каталога корзины →
+допись `state=purged`. `usableObjectID` в `readIndex` — единственные ворота валидности id,
+и проверять id по месту нельзя. Отказ записи журнала *после* удаления — это `purged '<id>'
+but the index could not be updated: … (the record still says trashed; run trash --fsck)` и
+exit 1: молчаливого «успеха» здесь нет, потому что молчало бы оно о расхождении журнала и
+корзины, которого пользователь не увидит никогда. Сигнал до конца цикла — exit 130, проверка
+`stop.stopped()` перед каждым объектом.
+
+**Разделение файлов.** `src/purge.go` (455 строк) — выбор, снимок и вопрос; в нём нет ни
+одного разрушающего паттерна, и это не случайность, а свойство, которое проверяет guard.
+`src/purgeops.go` (197) — что именно снимается и в каком порядке: `purgeOne`,
+`removeBasketObject`, `removeBasketTree`, `basketEntry` и `readBasketEntries`
+(`syscall.Getdents`, `DT_UNKNOWN` разрешается через `fstatAt`, `.` и `..` пропускаются по
+имени, битая запись dirent'а — `EIO`, а не «пропустить»). Разрушающий *примитив* живёт в
+`src/sys_linux.go` рядом с остальными системными вызовами: `unlinkNameFD` и
+`removeEmptyDirFD` — два ключа allow-list'а, и D3-5 переписан под это.
+`src/implementedoptions.go` (41) — вынос `implementedOptions` из `cli.go`: 3c добавил две
+опции, `cli.go` дошёл до 507 строк, и NFR-9 (не больше 500 строк на файл, тесты включительно)
+потребовала разделения; `cli.go` сейчас 472. `src/unlinkflagrule_test.go` (232) — правило
+флагов `unlinkat`, вынесенное из `rawsyscalllayout_test.go` по той же NFR-9 (тот файл
+вернулся к 324 строкам).
+
+**Что режим не делает, и почему это записано, а не молчит.** Не чинит журнал: расхождение
+видно пользователю по тексту отказа и по `--fsck`, а не по молчанию. Не создаёт корзину и
+каталоги: отсутствующая корзина — не ошибка (симметрия с 3b, FR-54). Не обещает байты
+объекта, которого нет (D3-24): в счёт объектов `missing` входит, в сумму байтов — нет, и
+пометка «(N of them missing)» стоит в той же строке, на которую человек отвечает. Не берёт
+запись с нечитаемым `utc` в `--older-than` (D3-26), но берёт `--all` и явный id: молчаливое
+«повреждение = подходит под селектор» удаляло бы объекты по принципу «авось». Не трогает
+ничего, что не названо (NFR-4): обход дерева не идёт по симлинкам — каждый ребёнок
+открывается `openatDir` с `O_NOFOLLOW` относительно дескриптора `<uid>`, симлинки снимаются
+как симлинки, `..` в `readdir` не бывает, а отказ на середине обхода оставляет объект на
+месте и говорит, где он встал; `ENOTEMPTY` на снятии корня — это ответ ядра на обход,
+который что-то оставил.
+
+**Тесты.** `src/purge_test.go` (500 — ровно потолок NFR-9, следующая строка в этот файл
+обязана заставить разбить его) — выбор, вопрос, код возврата и NFR-4: круг
+`--purge <id> -f` с проверкой записи `purged` и сохранённого `src`; отказ на не-TTY и
+позитивная половина с `-f`; один вопрос на всю выборку, текст сверяется побайтно;
+`TestPurgeTouchesNothingThatWasNotNamed` — корзина с лишними объектами и нетронутым деревом
+выходит из чистки ровно тем, что в неё положили; обход дерева целиком; неизвестный id по
+записи и подсказка `--purge selects ids, use --list to find them` для пути вместо id; отказ
+без селектора; отсутствующая корзина и пустая область; таблица `parseOlderThan` (14
+случаев); `--older-than` судит по `utc`, а не по `mtime`. `src/purgedamage_test.go` (311) —
+журнал, написанный руками (хелперы `appendRawRecord` и `trashedRecord`): запись без объекта
+закрывается, и вопрос про неё читается `purge 1 object (1 of them missing), 0 bytes? `
+(D3-24/D3-25); ворота состояний отказывают каждому не-`trashed` состоянию своим текстом;
+нечитаемый `utc` сообщается и не берётся `--older-than`, но берётся явным id (D3-26); обход
+не идёт по симлинкам (файл, каталог, висячий); `TestPurgeSelectionJudgesTheJournalUnderTheLock`
+— контракт D3-22; пустой список операндов — ошибка использования.
+
+**Спецификация.** D3-27 (обход дерева у объекта-каталога) пользователь принял 2026-12-06, но
+**после** rev.30, и спецификация молчала о том, что `--purge` делает с объектом-каталогом, —
+при том что ответ про разрушение данных (NFR-4): `unlinkat` с нулевым флагом на каталоге
+отвечает `EISDIR`, и молчание спецификации означало бы, что нетронутыми остаются ровно те
+объекты, которые чаще всего носят с `-r`. Записано rev.31: FR-55 и AC-21 дополнены случаем
+каталога целиком, включая то, что `-r` с `--purge` не сочетается (FR-2b) — объектом корзины
+является запись, а не операнд перемещения. Там же поправлен заголовок документа: он называл
+rev.29, пока таблица §17 дошла до rev.30.
+
+**Матрица.** Новые строки `M75`…`M91` (17), всего **117** (82 с номерами `M…` плюс 24 строки
+`2d-m…` и 11 строк `2e-m…`, пришедшие со 2d/2e). Полный прогон 2026-12-06, 16:14–16:41 (контейнер), на финальном дереве: **убито 117 из
+117, выживших нет, сломанных паттернов нет**, hygiene чистая, `repo src/*.go md5 after`
+совпал с `before` (`e80c45ea8fdb08075ad84be751d12868`) — раннер не писал в репозиторий.
+Лог — `work/gate-mutants-20261206T161443-2674152-29309.log`. Все 17 строк 3c (`M75`…`M91`)
+убиты; подмножество 3c прогонялось отдельно, до полного, и дало те же 17 из 17 — там же
+вид было, что каждый из 17 паттернов находится ровно по одному разу.
+
+**Щит guard'а — отдельная строка отчёта (по AGENTS.md).** `deletionAllowed` перестал быть
+пустым: `sys_linux.go:SYS_UNLINK#1` (`unlinkNameFD`, флаги — литерал `0`) и
+`sys_linux.go:SYS_UNLINK#2` (`removeEmptyDirFD`, флаги — идентификатор `atRemoveDir`).
+Утверждение о пустоте списка в `TestNoDeletionCallsOutsideAllowedFiles` заменено ссылкой на
+`TestDeletionSurfaceIsPinned`, который закрепляет это множество литералом: третья
+разрушающая точка — дифф в двух местах, а не одна новая строка в карте. Правило флагов
+(`checkUnlinkFlags`) обязывает слово флагов быть литералом `0` или пакетной константой
+`atRemoveDir` со значением `0x200` и защищено от затенения; правило места требует, чтобы
+каждый сырой `SYS_UNLINKAT` стоял в `sys_linux.go`. Обход guard'а на коде, который уже
+что-то делает, — это уже не note этапа 1, а кандидат в blocker, поэтому ревью щита шло
+отдельным субагентом (general, aiserver/main, xhigh). Вердикт — **PASS**: blocker/major на
+дереве нет, два minor закрыты в тот же день (осиротевший doc-комментарий R6-2 в
+`src/allowlist_test.go` и обещанный ключ `fsck.go:SYS_UNLINK#1` в D3-5, который запрещает
+правило места), две note исправлены как ошибки в собственных текстах, три отложены. Полная
+запись — `docs/reviews.md`, раздел «Этап 3, подэтап 3c — щит guard'а»; там же записано, что
+первые два запуска ревьюера оборвались ошибкой провайдера без итога, а вердикт выдан третьим.
+
+**Чем закрыт.** Подэтап 3c закрывается четырьмя вещами: зелёный гейт на финальном дереве
+(ниже), полный прогон матрицы на том же дереве (выше), записанное ревью щита guard'а
+(`docs/reviews.md`) и явное разрешение пользователя на коммит. Первые три выполнены;
+четвёртого нет — дерево остаётся неоткоммиченным, тега `stage-3c` нет, и по `AGENTS.md`
+ставить его без PASS-ревью и без разрешения нельзя.
+
+**Gate 3c.** (`bash scripts/gate.sh gate`, контейнер, 16:57–17:01) на финальном дереве — том
+самом `src`, на котором проиграна матрица (md5 `e80c45ea8fdb08075ad84be751d12868`; всё, что
+изменено после матрицы, — документы и README, `src/*.go` не тронуты): suite, test2, corpus,
+retry, race, baseline, portbuild, docrefs, dupecomments, nfr9, ac15, disk — «every step
+passed»; retry — **PASS** (окно коллизий живое: медиана fsync на volume 5687 µs при пороге
+200 µs); `test2` зелёный. Лог — `work/gate-3c-final4.log`. Четыре предыдущих полных прогона
+(15:34–15:37, 16:12–16:14, 16:46–16:49 и 16:54–16:57; логи `work/gate-3c-full2.log`,
+`work/gate-3c-final.log`, `work/gate-3c-final2.log`, `work/gate-3c-final3.log`) были на дереве
+до правок ревью щита и до rev.31 и на отчёт не ссылаются; первый из них упал на `test2` —
+см. ниже. Ссылка на лог, который сам этот абзац и описывает, — свойство записи отчёта после
+прогона, а не расхождение: `docrefs` в этом же прогоне зелёный на дереве без абзаца.
+
+**Что поймал гейт по дороге, и это не находка продукта.** Первый полный прогон этого дерева
+упал на шаге `test2` (`-count=2`): `TestPurgeTouchesNothingThatWasNotNamed` сравнивал
+отсортированный по id список корзины со списком, записанным в именном порядке, а id несут
+метку времени перемещения — тик секунды между двумя перемещениями менял порядок, и тест падал
+на втором прогоне из двух, пройдя первый. Правка: `want` сортируется тем же ключом, что и
+факт, — два отсортированных списка равны ровно тогда, когда равны множества, а множество и
+есть предмет этого теста. Шага `suite` (-count=1) эта дыра не видела никогда, и это ровно тот
+случай, ради которого `test2` существует отдельным шагом.
 
 ## 8. Хвосты, которые этап 3 обязан закрыть
 

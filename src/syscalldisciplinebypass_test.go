@@ -483,17 +483,10 @@ func TestGuardAcceptsLegitimateOpens(t *testing.T) {
 		t.Errorf("legitimate code reported %d violations, want none:\n  %s",
 			len(v), strings.Join(v, "\n  "))
 	}
-	if h := scanForDeletionsMustNotFire(t, dir); len(h) != 0 {
-		t.Errorf("legitimate code reported textual hits, want none: %v", h)
+	// The textual half asks the allow-list question rather than "are there hits": since 3c
+	// the program legitimately holds the two unlinkat primitives of --purge, and a control
+	// that reported them could not stay green without an exemption of its own.
+	if h := unexcusedDeletionHits(t, dir); len(h) != 0 {
+		t.Errorf("legitimate code reported hits the allow-list does not excuse: %v", h)
 	}
-}
-
-// scanForDeletionsMustNotFire is the textual half of the negative control above.
-func scanForDeletionsMustNotFire(t *testing.T, dir string) []deletionSite {
-	t.Helper()
-	hits, err := scanForDeletions(dir)
-	if err != nil {
-		t.Fatalf("scan: %v", err)
-	}
-	return hits
 }

@@ -485,6 +485,100 @@ MUTANTS = [
     ("M74-restore-stacks-the-free-name-suffix", "src/restoreops.go",
      '\t\tnext, ok := restoredName(target.name, n)',
      '\t\tnext, ok := restoredName(name, n)', ""),
+
+    # 3c — --purge. Every one of these is a way the mode could remove something the user did
+    # not name, remove it without asking, or say it had removed something it had not. The
+    # first four are the question of D3-3 and the counting rule of D3-24: a build that deleted
+    # without asking would pass every test that only checks what was removed, which is why the
+    # refusal on a run with no terminal is a test of its own.
+    ("M75-purge-deletes-without-asking", "src/purge.go",
+     '\tif !o.ignoreMissingFiles {\n\t\tcode, proceed := purgeConfirm(',
+     '\tif false {\n\t\tcode, proceed := purgeConfirm(', ""),
+    # AC-21 rev.30: -f is the answer "yes", so it asks nothing — even where a terminal could
+    # be answered. A build that asked anyway would block a script on a question nobody reads.
+    ("M76-purge-asks-even-with-force", "src/purge.go",
+     '\tif !o.ignoreMissingFiles {\n\t\tcode, proceed := purgeConfirm(',
+     '\tif true {\n\t\tcode, proceed := purgeConfirm(', ""),
+    # D3-24: the question counts the record and promises bytes only for the records that have
+    # bytes. Promising the size of an object that is already gone is a lie in the one line a
+    # person answers, and it is the number the answer is about.
+    ("M77-purge-promises-bytes-for-an-object-that-is-gone", "src/purge.go",
+     '\t\tif !it.present {\n\t\t\tmissing++\n\t\t\tcontinue\n\t\t}',
+     '\t\tif false {\n\t\t\tmissing++\n\t\t\tcontinue\n\t\t}', ""),
+    # D3-25: a record whose object has left the basket is purged like any other, because the
+    # record is what is being removed. Refusing it would make --fsck the mandatory sequel to
+    # every clean-up.
+    ("M78-purge-leaves-the-record-of-an-object-that-is-gone", "src/purgeops.go",
+     '\tif !it.present {\n\t\t// D3-25',
+     '\tif false {\n\t\t// D3-25', ""),
+    # The state gate of §3c: only `trashed` is an object in the basket. Reaching the write with
+    # a settled record means acting on the strength of a line that describes something else.
+    ("M79-purge-accepts-a-record-that-is-not-a-trash", "src/purge.go",
+     '\tcase stateRestored:\n\t\treturn errors.New("the object was already restored")',
+     '\tcase stateRestored:\n\t\treturn nil', ""),
+    # FR-55's selector: the age is judged against the recorded `utc`. A cutoff on the wrong
+    # side of now takes the whole basket, which is the one selection nobody asked for.
+    ("M80-purge-older-than-takes-every-record", "src/purge.go",
+     '\t\tcutoff := now.Add(-dur)',
+     '\t\tcutoff := now.Add(dur)', ""),
+    # D3-26: a stamp that cannot be read is damage, and damage is reported rather than guessed
+    # at. "Unreadable therefore old enough" would delete objects on a guess.
+    ("M81-purge-older-than-treats-an-unreadable-stamp-as-old", "src/purge.go",
+     '\t\t\t\tdamaged = append(damaged, id)\n\t\t\t\tcontinue',
+     '\t\t\t\tadd(id)\n\t\t\t\tcontinue', ""),
+    # The units of FR-55 are three and each is a different length of time; reading one as
+    # another makes the filter mean something the user did not write.
+    ("M82-purge-reads-the-hours-as-minutes", "src/purge.go",
+     "\tcase 'h':\n\t\td := d * time.Hour",
+     "\tcase 'h':\n\t\td := d * time.Minute", ""),
+    # D3-27: the walk decides per child what it is, and the type the filesystem reported is
+    # what it decides with. Trusting nothing here unlinks a subdirectory as a name and answers
+    # EISDIR, which leaves the tree half gone and the journal saying it is in the basket.
+    ("M83-purge-walks-a-tree-ignoring-the-type-it-read", "src/purgeops.go",
+     '\t\tisDir := e.dir',
+     '\t\tisDir := false', ""),
+    # The two primitives are not interchangeable: unlinkat with flags 0 removes a name and
+    # answers EISDIR on a directory, AT_REMOVEDIR removes an empty directory. Swapping the
+    # last call of the walk is the whole difference between a tree taken apart and a tree
+    # reported as removed with its contents still there.
+    ("M84-purge-removes-the-tree-root-with-the-wrong-flag", "src/purgeops.go",
+     '\treturn removeEmptyDirFD(dirFD, name)',
+     '\treturn unlinkNameFD(dirFD, name)', ""),
+    # D3-17's shape, inherited from --restore: the user who named three objects gets three
+    # answers, and the ones that cannot be honoured are the reason for the exit code.
+    ("M85-purge-forgets-the-ids-it-could-not-find", "src/purge.go",
+     '\tfor _, id := range unknown {\n\t\tdiagf(stderr, "%s", (&purgeFailure{id: id, reason: unknownBasketIDReason(id)}).Error())\n\t\tfailed++\n\t}',
+     '\tfor _, id := range unknown[:0] {\n\t\tdiagf(stderr, "%s", (&purgeFailure{id: id, reason: "no such entry in the basket"}).Error())\n\t\tfailed++\n\t}', ""),
+    # The exit code is the union of the records' results. A run that reported success after a
+    # refusal is the one output a script cannot do anything with.
+    ("M86-purge-reports-success-after-a-refused-record", "src/purge.go",
+     '\t\t\tdiagf(stderr, "%s", err.Error())\n\t\t\tfailed++\n\t\t}\n\t}\n\treturn boolExit(failed > 0)\n}',
+     '\t\t\tdiagf(stderr, "%s", err.Error())\n\t\t\tfailed++\n\t\t}\n\t}\n\treturn boolExit(false)\n}', ""),
+    # FR-55's own sentence: a line that named no selector is a command line that did not say
+    # what to do. Treating it as --all is how "purge this" becomes "purge everything".
+    ("M87-purge-treats-no-selection-as-all", "src/purge.go",
+     '\tif len(o.operands) == 0 && !o.all && !o.value("--older-than") {',
+     '\tif false {', ""),
+    # D3-11 and X-25: an empty value is a value. `--older-than=` would select everything while
+    # looking like a filter, and the refusal has to say what is wrong with it.
+    ("M88-purge-accepts-an-empty-older-than", "src/purge.go",
+     '\t\tif o.older == "" {\n\t\t\treturn reportError(newUsageError("option \'--older-than\' requires an argument"), stderr)\n\t\t}',
+     '\t\tif false {\n\t\t\treturn reportError(newUsageError("option \'--older-than\' requires an argument"), stderr)\n\t\t}', ""),
+    # NFR-4 and AC-24, the property the whole sub-stage exists for: an operand names one object.
+    # Widening it to the journal is the failure every other test in the mode would still pass.
+    ("M89-purge-operand-selector-widened-to-the-whole-basket", "src/purge.go",
+     '\tfor _, op := range o.operands {\n\t\tadd(op)\n\t}',
+     '\tfor id := range records {\n\t\tadd(id)\n\t}', ""),
+    # The guard's own allow-list is load-bearing: a key that names the wrong occurrence stops
+    # excusing the call it was written for, and the second primitive of --purge goes with it.
+    ("M90-purge-allow-list-names-the-wrong-occurrence", "src/unlinkguard_test.go",
+     '\t"sys_linux.go:SYS_UNLINK#2": true,',
+     '\t"sys_linux.go:SYS_UNLINK#3": true,', ""),
+    # The flag word is a named constant because the rule reads an identifier, and the value is
+    # what makes it AT_REMOVEDIR rather than a bit that means something else.
+    ("M91-purge-names-the-removedir-flag-wrongly", "src/sys_linux.go",
+     '\tatRemoveDir = 0x200',
+     '\tatRemoveDir = 0x100', ""),
 ]
 
 
