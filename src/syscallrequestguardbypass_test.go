@@ -38,6 +38,12 @@ func TestSyscallDisciplineGuardFailsOnRequestWordBypasses(t *testing.T) {
 			ruleText: "is redeclared locally",
 		},
 	} {
-		tc.run(t)
+		// Subtests, and in parallel: the same trade as TestSyscallDisciplineGuard-
+		// FailsOnBypasses — a case costs one type-check of the program copy, and the
+		// cases share nothing but the locked importer.
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tc.run(t)
+		})
 	}
 }

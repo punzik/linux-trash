@@ -19,11 +19,10 @@ import (
 // against a copy of the sources in a scratch directory, so the repository is never
 // modified.
 //
-// Two things are asserted for every case. The violation must come from the rule the
-// case is about, matched by its wording: any other complaint would make the test
-// green without proving anything. And the copy must type-check, which is what makes
-// it a program rather than a syntax error the tool could not have run: a case that
-// only produces "type check:" messages proves nothing, so it fails here.
+// Every case is asserted twice: the violation must come from the rule the case is about,
+// matched by its wording (any other complaint makes the test green without proving anything),
+// and the copy must type-check — that is what makes it a program rather than a syntax error the
+// tool could not have run. A case that only produces "type check:" messages fails here.
 
 func TestSyscallDisciplineGuardFailsOnBypasses(t *testing.T) {
 	// A rename issued in another file and split over lines, so that a line-based
@@ -320,7 +319,14 @@ func TestSyscallDisciplineGuardFailsOnBypasses(t *testing.T) {
 			ruleText: "want 1 (RENAME_NOREPLACE from linux/fs.h)",
 		},
 	} {
-		tc.run(t)
+		// A case costs one type-check of the program copy, and there are twenty-odd of
+		// them, so the wall time of this test was the number of cases times that cost.
+		// The cases are independent — each fixture a directory of its own — and share
+		// only the importer, which locks for it (see guardImporter).
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tc.run(t)
+		})
 	}
 }
 

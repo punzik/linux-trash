@@ -571,16 +571,13 @@ def fresh_tree():
 def apply_mut(m):
     """Return an error string if the mutation cannot be applied safely.
 
-    A row is either (name, path, pattern, replacement, note) or, when one property is not
-    owned by a single line, (name, path, [(pattern, replacement), ...], note). The second
-    shape exists for the double checks of lookUpDir: removing one verdict there changes
-    nothing, so the mutant that measures the property has to remove both.
+    The row shapes are in `edits_of`. A pattern must occur, and it must occur once: a row that
+    edits two places silently stops being the row the matrix says it is.
     """
     tgt = os.path.join(TREE, m[1])
     shutil.copy(tgt, os.path.join(BAK, os.path.basename(m[1])))
-    edits = m[2] if isinstance(m[2], list) else [(m[2], m[3])]
     s = open(tgt).read()
-    for pattern, replacement in edits:
+    for pattern, replacement in edits_of(m):
         n = s.count(pattern)
         if n == 0:
             return "PATTERN-NOT-FOUND"
@@ -615,26 +612,109 @@ def run_tests(mut_name):
     return "KILLED", sorted(set(re.findall(r"--- FAIL: (Test\w+)", out)))
 
 
+def edits_of(m):
+    """The edits of a row as a list, whichever of the two shapes the row was written in.
+
+    A row is either (name, path, pattern, replacement, note) or, when one property is not owned
+    by a single line, (name, path, [(pattern, replacement), ...], note). The second shape exists
+    for the double checks of lookUpDir: removing one verdict there changes nothing, so the mutant
+    that measures the property has to remove both."""
+    return m[2] if isinstance(m[2], list) else [(m[2], m[3])]
+
+
+def precheck(rows):
+    """Report the rows whose patterns cannot be applied to the copy, without running tests.
+
+    The two rules are exactly the ones `apply_mut` enforces — the pattern must occur, and it must
+    occur once — and they are applied in the same order, to the text the earlier edits of the same
+    row already produced. Counting every pattern against the untouched file would be a different
+    predicate: a row whose second edit lands where the first one rewrote the text would be called
+    broken here and would apply fine below. Cheap enough to run over the whole matrix on every
+    invocation, which is why a partial run cannot hide a row that stopped matching."""
+    dead = []
+    for m in rows:
+        tgt = os.path.join(TREE, m[1])
+        try:
+            s = open(tgt).read()
+        except OSError as e:
+            dead.append((m[0], "PATTERN-NOT-FOUND (%s)" % e))
+            continue
+        for pattern, replacement in edits_of(m):
+            n = s.count(pattern)
+            if n == 0:
+                dead.append((m[0], "PATTERN-NOT-FOUND in %s" % m[1]))
+                break
+            if n > 1:
+                dead.append((m[0], "PATTERN-NOT-UNIQUE (%d occurrences) in %s" % (n, m[1])))
+                break
+            s = s.replace(pattern, replacement, 1)
+    return dead
+
+
 def main():
-    wanted = sys.argv[1:]
-    matrix = [m for m in MUTANTS if not wanted or any(m[0].startswith(w) for w in wanted)]
+    wanted, files, selected_by = [], [], ""
+    for a in sys.argv[1:]:
+        if a.startswith("--files="):
+            files = [f.strip() for f in a[len("--files="):].split(",") if f.strip()]
+        elif a.startswith("--selected-by="):
+            selected_by = a[len("--selected-by="):]
+        elif a.startswith("--"):
+            print("mutants: unknown option %s (expected --files=<a.go,b.go> or "
+                  "--selected-by=<how the rows were chosen>)" % a, file=sys.stderr)
+            return 2
+        else:
+            wanted.append(a)
+
+    # A row is selected by the file it mutates, so a change to src/restore.go runs the restore
+    # rows and nothing else. A named row always outranks the filter: it is what the caller asked
+    # for by hand.
+    if files and not wanted:
+        matrix = [m for m in MUTANTS if m[1] in files]
+    else:
+        matrix = [m for m in MUTANTS if not wanted or any(m[0].startswith(w) for w in wanted)]
+    partial = bool(files) and not wanted
     before = shared_listing()
     fresh_tree()
     repo_hash = tree_hash(REPO)
     print("repo src/*.go md5: %s" % repo_hash, flush=True)
-    # After the copy, not before: the hash of the copy has to be compared with the hash of
-    # the repository. Printed before the copy this compares a leftover of an earlier run.
+    # After the copy, not before: the hash of the copy has to be compared with the hash of the
+    # repository. Printed before the copy this compares a leftover of an earlier run.
     tree = tree_hash(TREE)
     print("tree src/*.go md5: %s  %s" % (tree, "(must equal the repo hash: this is what the run mutates)"
                                           if tree == repo_hash else "*** DIFFERS FROM THE REPO ***"),
           flush=True)
-    # Differs means the copy is not this repository: either a leftover of an earlier run
-    # (what fresh_tree exists to prevent) or a repository that changed between the copy
-    # and this line. Either way every row below would be a statement about source the
-    # reader cannot find again.
+    # The header of a partial run has to say so where a report reads it. A log that looks like
+    # the whole matrix and is not is the failure mode this option could have become, so the line
+    # is first, it names the selection, and the summary repeats it.
+    if partial:
+        print("matrix  : PARTIAL — %d of %d rows, whose target file is among: %s"
+              % (len(matrix), len(MUTANTS), ", ".join(sorted(files))), flush=True)
+        if selected_by:
+            print("          selected by: %s" % selected_by, flush=True)
+    else:
+        print("matrix  : %d row(s)%s"
+              % (len(matrix), "" if not wanted else ", named on the command line"), flush=True)
+    # Differs means the copy is not this repository: either a leftover of an earlier run (what
+    # fresh_tree exists to prevent) or a repository that changed between the copy and this line.
+    # Either way every row below would be a statement about source the reader cannot find again.
     stale_start = tree != repo_hash
+    # A row whose pattern no longer matches is a row that stopped measuring anything, and in a
+    # partial run it would not even be looked at. So every row of the whole matrix is checked
+    # against the tree here, cheaply, whether or not its tests run below: the alternative is a
+    # mutant that quietly died because the line it edits moved, which is a green gate that means
+    # less than nothing. Rows that are about to run are left out of this list, because the loop
+    # below reports exactly those — a row counted in both places would be in the summary twice.
+    selected = {m[0] for m in matrix}
+    dead = [d for d in precheck(MUTANTS) if d[0] not in selected]
+    for name, why in dead:
+        print("=== %s: %s (not selected, but the row cannot be applied)" % (name, why), flush=True)
 
-    killed = survived = broken = 0
+    # Not written as `killed = survived = broken = len(dead)`: that starts the count of killed at
+    # the number of dead rows, so a run with one dead row reported "killed: 3 of 2" — numbers a
+    # report quotes.
+    killed = 0
+    survived = 0
+    broken = len(dead)
     survivors = []
     for m in matrix:
         err = apply_mut(m)
@@ -656,9 +736,13 @@ def main():
         restore()
 
     print("\n--- summary ---", flush=True)
-    print("killed  : %d of %d" % (killed, len(matrix)), flush=True)
+    print("killed  : %d of %d%s" % (killed, len(matrix), "   (PARTIAL run)" if partial else ""),
+          flush=True)
     print("survived: %s" % (survivors or "none"), flush=True)
     print("broken  : %d" % broken, flush=True)
+    if partial:
+        print("note    : a partial run does not close the matrix; the full matrix on the final "
+              "tree is what a report cites", flush=True)
     after = tree_hash(REPO)
     moved = after != repo_hash
     print("repo src/*.go md5 after : %s  %s" % (after,
@@ -675,6 +759,9 @@ def main():
     if stale_start:
         failures.append("the copy was not the repository at start (%s != %s)"
                         % (tree, repo_hash))
+    if dead:
+        failures.append("%d row(s) cannot be applied to this tree: %s"
+                        % (len(dead), ", ".join(n for n, _ in dead)))
     if moved:
         failures.append("the repository changed while the run was going (%s != %s): these rows "
                         "describe a tree that no longer exists, so the matrix has to be "

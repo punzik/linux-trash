@@ -46,9 +46,46 @@ func selectorName(e ast.Expr) string {
 // guardImporter is one shared source importer: parsing the standard library
 // sources afresh for every check made this guard cost seconds instead of
 // milliseconds, and five checks share nothing but the parsed dependencies.
+//
+// Shared, and locked, so that a guard scenario can run on its own goroutine. The
+// source importer keeps a map of the packages it has already built and gives that
+// map no lock of its own, so the lock lives here: the work inside a cached lookup is
+// a map read, which costs microseconds, while the one long build of each standard
+// package happens once, with the lock held, and every other scenario waits for it.
+// Recursion does not deadlock: an importer building a package type-checks it with its
+// own internal importer over the same package map, so it never calls back into this
+// wrapper. What is shared afterwards is the set of built packages, and go/types only
+// reads an imported package it did not build itself (resolver.go tests
+// imp.complete), so the concurrent checks agree on one immutable answer. The gate's
+// race step is what re-checks that claim on every run.
 var guardImporter = sync.OnceValue(func() types.Importer {
-	return importer.ForCompiler(token.NewFileSet(), "source", nil)
+	return &lockedImporter{inner: importer.ForCompiler(token.NewFileSet(), "source", nil)}
 })
+
+// lockedImporter is the mutex around a types.Importer. Both halves of the interface
+// are wrapped, because go/types calls ImportFrom when an importer answers it, and a
+// wrapper that locks only Import would let the cache be written unlocked.
+type lockedImporter struct {
+	mu    sync.Mutex
+	inner types.Importer
+}
+
+func (l *lockedImporter) Import(path string) (*types.Package, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.inner.Import(path)
+}
+
+func (l *lockedImporter) ImportFrom(path, srcDir string, mode types.ImportMode) (*types.Package, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	// go/types asks for ImportFrom only when the importer answers it, and the source
+	// importer does; the fallback keeps the wrapper honest if that ever changes.
+	if from, ok := l.inner.(types.ImporterFrom); ok {
+		return from.ImportFrom(path, srcDir, mode)
+	}
+	return l.inner.Import(path)
+}
 
 // checkNoreplaceFlag asserts that the flags argument of the single renameat2 call
 // denotes the package-level constant renameNoreplace and that its value is

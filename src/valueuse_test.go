@@ -190,57 +190,72 @@ func TestValueUseRulesAreNotVacuous(t *testing.T) {
 		{"method value", "func m(r *os.Root, n string) error { fn := r.Remove; return fn(n) }\n"},
 		{"closure", "func c() func(string) error { return os.Remove }\n"},
 	} {
-		dir := t.TempDir()
-		for _, name := range mustProgramFiles(t) {
-			data, err := os.ReadFile(name)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(dir, filepath.Base(name)), data, 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
-		// The fixture without the case's body is the control: the case only proves
-		// something if it adds a violation the control does not already produce. A
-		// shared "var _ = syscall.Rename" in every fixture made this test report the
-		// alias rule as working even with the rule deleted (R9-2).
-		// The control keeps both imports live without naming anything destructive:
-		// an unused import would fail the type check before the rule is ever asked.
-		base := "package main\n\nimport (\n\t\"os\"\n\t\"syscall\"\n)\n\n" +
-			"var _ = os.Getpid\nvar _ = syscall.Getuid\n\n"
-		control := filepath.Join(dir, "alias.go")
-		if err := os.WriteFile(control, []byte(base), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		baseViolations := aliasViolations(t, dir)
+		// One subtest per form of holding a destructive function, in parallel: each
+		// case costs two type-checks of the program copy, so the wall time of this test
+		// was five times the cost of one case. The cases share only the locked importer
+		// (see guardImporter) and a directory of their own.
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			valueUseCase(t, tc.name, tc.body)
+		})
+	}
+}
 
-		if err := os.WriteFile(control, []byte(base+tc.body), 0o600); err != nil {
+// valueUseCase is one case of TestValueUseRulesAreNotVacuous, out of the loop so the
+// cases can run side by side. It answers the case's question with the case's own
+// name; nothing about what is asserted changed.
+func valueUseCase(t *testing.T, name, body string) {
+	t.Helper()
+	dir := t.TempDir()
+	for _, file := range mustProgramFiles(t) {
+		data, err := os.ReadFile(file)
+		if err != nil {
 			t.Fatal(err)
 		}
-		v := aliasViolations(t, dir)
-		if bad := violationsWithPrefix(v, "type check:"); len(bad) > 0 {
-			t.Errorf("%s: the fixture does not type-check:\n  %s", tc.name, strings.Join(bad, "\n  "))
-			continue
+		if err := os.WriteFile(filepath.Join(dir, filepath.Base(file)), data, 0o600); err != nil {
+			t.Fatal(err)
 		}
-		if bad := violationsWithPrefix(baseViolations, "type check:"); len(bad) > 0 {
-			t.Errorf("%s: the control fixture does not type-check:\n  %s", tc.name, strings.Join(bad, "\n  "))
-			continue
+	}
+	// The fixture without the case's body is the control: the case only proves
+	// something if it adds a violation the control does not already produce. A
+	// shared "var _ = syscall.Rename" in every fixture made this test report the
+	// alias rule as working even with the rule deleted (R9-2).
+	// The control keeps both imports live without naming anything destructive:
+	// an unused import would fail the type check before the rule is ever asked.
+	base := "package main\n\nimport (\n\t\"os\"\n\t\"syscall\"\n)\n\n" +
+		"var _ = os.Getpid\nvar _ = syscall.Getuid\n\n"
+	control := filepath.Join(dir, "alias.go")
+	if err := os.WriteFile(control, []byte(base), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	baseViolations := aliasViolations(t, dir)
+
+	if err := os.WriteFile(control, []byte(base+body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	v := aliasViolations(t, dir)
+	if bad := violationsWithPrefix(v, "type check:"); len(bad) > 0 {
+		t.Errorf("%s: the fixture does not type-check:\n  %s", name, strings.Join(bad, "\n  "))
+		return
+	}
+	if bad := violationsWithPrefix(baseViolations, "type check:"); len(bad) > 0 {
+		t.Errorf("%s: the control fixture does not type-check:\n  %s", name, strings.Join(bad, "\n  "))
+		return
+	}
+	added := newViolations(baseViolations, v)
+	if len(added) == 0 {
+		t.Errorf("%s: holding a destructive function this way produced no violation that the "+
+			"control did not already produce (%d violations before and after)", name, len(v))
+		return
+	}
+	mentioned := false
+	for _, x := range added {
+		if strings.Contains(x, "is named but not called directly") {
+			mentioned = true
 		}
-		added := newViolations(baseViolations, v)
-		if len(added) == 0 {
-			t.Errorf("%s: holding a destructive function this way produced no violation that the "+
-				"control did not already produce (%d violations before and after)", tc.name, len(v))
-			continue
-		}
-		mentioned := false
-		for _, x := range added {
-			if strings.Contains(x, "is named but not called directly") {
-				mentioned = true
-			}
-		}
-		if !mentioned {
-			t.Errorf("%s: the new violations came from another rule, not the alias rule: %v", tc.name, added)
-		}
+	}
+	if !mentioned {
+		t.Errorf("%s: the new violations came from another rule, not the alias rule: %v", name, added)
 	}
 }
 

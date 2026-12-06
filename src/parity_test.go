@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 )
@@ -61,6 +62,18 @@ func TestAC3ParityCorpus(t *testing.T) {
 	used := map[string][]string{}
 	var waiting []string
 	total := 0
+	// The cases write into `used` from their own goroutines, so the map has an owner.
+	// Everything else belongs to this function alone: `waiting` and `total` are filled
+	// by the loop below, which runs before any parallel case starts.
+	var usedMu sync.Mutex
+
+	// The accounting is a cleanup, not the tail of the function. A parallel subtest
+	// starts only once the parent function has returned, so a check written below the
+	// loop would compare an empty `used` against an empty corpus and call that AC-3 —
+	// green because it read the answers before the questions were asked. A cleanup runs
+	// after every subtest of the test is over, which is the first moment these numbers
+	// mean anything, and an Errorf there still fails the test.
+	t.Cleanup(func() { reportParityCorpus(t, used, waiting, total, realRoot, before) })
 
 	for _, c := range loadBaselineAll(t) {
 		total++
@@ -72,8 +85,15 @@ func TestAC3ParityCorpus(t *testing.T) {
 			continue
 		}
 		t.Run(c.Case, func(t *testing.T) {
+			// The cases are independent: each one gets a scratch of its own, a mount
+			// table of its own, and the program is built once, above. This is the most
+			// expensive test in the suite — one run of the program per case — and run
+			// serially it cost more than the rest of the suite together.
+			t.Parallel()
 			pc := runParityCase(t, bin, c)
 			rules, problem := pc.compare()
+			usedMu.Lock()
+			defer usedMu.Unlock()
 			for _, r := range rules {
 				if !contains(used[r], c.Case) {
 					used[r] = append(used[r], c.Case)
@@ -84,7 +104,14 @@ func TestAC3ParityCorpus(t *testing.T) {
 			}
 		})
 	}
+}
 
+// reportParityCorpus is what the corpus leaves behind: which rule explained what, which
+// cases are still waiting, and whether the harness kept its litter inside the scratch.
+// It runs as a cleanup of TestAC3ParityCorpus, once every case has finished — reading
+// `used` here needs no lock exactly because the cases that wrote it are done.
+func reportParityCorpus(t *testing.T, used map[string][]string, waiting []string,
+	total int, realRoot string, before map[string]bool) {
 	// A rule nobody used was written against a difference that does not exist,
 	// and AC-3 does not allow a rule without a row in §11 either.
 	for _, r := range parityRules {
