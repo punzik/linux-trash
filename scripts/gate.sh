@@ -407,7 +407,10 @@ gate_daemon_is_local() {
 	return 1
 }
 
-docker_check() {
+# Only what talking to the daemon needs: a reachable local endpoint. The image check below
+# belongs to the steps that *run* an image, not to `build`, which creates it: a build that
+# required the image to exist first is a build that can never run on a machine without it.
+docker_daemon_check() {
 	if ! docker info >/dev/null 2>&1; then
 		echo "gate: the docker daemon is not reachable; the gate does not fall back to the host" >&2
 		exit 1
@@ -419,6 +422,10 @@ docker_check() {
 		echo "gate: objects belonging to runs that are still alive. Refusing." >&2
 		exit 1
 	fi
+}
+
+docker_check() {
+	docker_daemon_check
 	# Identity of this run, recorded on what it creates. Without it a future run cannot tell
 	# whether an object's owner is still alive, so the objects are kept forever — a leak we would
 	# rather see than a reclaim built on a guess, and the reason it is said out loud.
@@ -1075,8 +1082,8 @@ case ${1:-} in
 	build)
 		# Same reason as everywhere else: `docker build` against a remote daemon builds an image
 		# there, from a context that is not this tree. The endpoint check belongs to any step that
-		# talks to the daemon, not only to the ones that reap.
-		docker_check
+		# talks to the daemon; the image check does not — `build` is what creates the image.
+		docker_daemon_check
 		docker build -t "$IMAGE" "$repo"
 		;;
 	gate)
