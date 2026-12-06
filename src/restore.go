@@ -119,12 +119,14 @@ func restoreMode(o *options, _ io.Reader, stdout, stderr io.Writer) int {
 		// restore" and "I did not understand you" must not sound alike — and the same exit 0,
 		// because --all names a scope rather than an object and an empty scope is a complete
 		// answer (D3-17). The sentence differs where the fact differs: the first says there is
-		// no basket to read, the second that the basket is there and holds nothing to bring
-		// back. Neither creates the basket it was only asked about.
+		// no basket to read, the second that the basket is there and holds no live entry to
+		// bring back. Neither creates the basket it was only asked about. The word is "entry"
+		// and not "object": the basket may hold a file whose record is settled (an orphan,
+		// which --list shows), and claiming it holds no objects contradicted that line (D3-29).
 		if dirs.absent {
 			diagf(stderr, "nothing to restore: %s does not exist", quoteName(dirs.uidPath))
 		} else {
-			diagf(stderr, "nothing to restore: %s holds no objects", quoteName(dirs.uidPath))
+			diagf(stderr, "nothing to restore: %s holds no live entry", quoteName(dirs.uidPath))
 		}
 		return exitOK
 	}

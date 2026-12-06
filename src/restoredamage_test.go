@@ -464,3 +464,19 @@ func TestRestoreDoesNotTouchTheObjectMetadataFromTheRecord(t *testing.T) {
 		t.Errorf("the restored object's mtime is %v, want the %v it was moved with", got.mtime, mtime)
 	}
 }
+
+// TestRestoreOnABasketOfOrphansSaysNoLiveEntry is D3-29: the basket can hold a file whose record
+// is settled — --list calls it an orphan and prints it — so "holds no objects" contradicted the
+// line the user had just been shown. The exit code stays the one of an empty scope (0, D3-17).
+func TestRestoreOnABasketOfOrphansSaysNoLiveEntry(t *testing.T) {
+	s := newListScratch(t)
+	damagedRecord(t, s, "settled", statePurged, filepath.Join(s.x, "settled.txt"), false)
+
+	code, out, errOut := runFrom(t, s.x, "--restore", "--all")
+	if code != exitOK || out != "" {
+		t.Fatalf("exit = %d, stdout %q; want 0 and silence", code, out)
+	}
+	if want := "holds no live entry"; !strings.Contains(errOut, want) {
+		t.Errorf("stderr = %q, want it to say %q", errOut, want)
+	}
+}

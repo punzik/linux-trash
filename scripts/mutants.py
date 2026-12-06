@@ -492,12 +492,12 @@ MUTANTS = [
     # without asking would pass every test that only checks what was removed, which is why the
     # refusal on a run with no terminal is a test of its own.
     ("M75-purge-deletes-without-asking", "src/purge.go",
-     '\tif !o.ignoreMissingFiles {\n\t\tcode, proceed := purgeConfirm(',
+     '\tif !o.ignoreMissingFiles && len(deletable) > 0 {\n\t\tcode, proceed := purgeConfirm(',
      '\tif false {\n\t\tcode, proceed := purgeConfirm(', ""),
     # AC-21 rev.30: -f is the answer "yes", so it asks nothing — even where a terminal could
     # be answered. A build that asked anyway would block a script on a question nobody reads.
     ("M76-purge-asks-even-with-force", "src/purge.go",
-     '\tif !o.ignoreMissingFiles {\n\t\tcode, proceed := purgeConfirm(',
+     '\tif !o.ignoreMissingFiles && len(deletable) > 0 {\n\t\tcode, proceed := purgeConfirm(',
      '\tif true {\n\t\tcode, proceed := purgeConfirm(', ""),
     # D3-24: the question counts the record and promises bytes only for the records that have
     # bytes. Promising the size of an object that is already gone is a lie in the one line a
@@ -579,6 +579,26 @@ MUTANTS = [
     ("M91-purge-names-the-removedir-flag-wrongly", "src/sys_linux.go",
      '\tatRemoveDir = 0x200',
      '\tatRemoveDir = 0x100', ""),
+    # D3-28: --all names every live record, the way --restore --all does (D3-16). A build that
+    # took only `trashed` would leave the user's other records out of the run in silence.
+    ("M92-purge-all-skips-the-records-it-cannot-purge", "src/purge.go",
+     '\t\t\tif liveRecordState(rec.State) {\n\t\t\t\tadd(id)',
+     '\t\t\tif rec.State == stateTrashed {\n\t\t\t\tadd(id)', ""),
+    # D3-28: the question promises what the run will do. Counting the records the state gate
+    # refuses makes the one sentence a person answers a lie about the run.
+    ("M93-purge-question-promises-what-the-gate-refuses", "src/purge.go",
+     '\t\tif purgeableState(it) == nil {\n\t\t\tdeletable = append(deletable, it)',
+     '\t\tif true {\n\t\t\tdeletable = append(deletable, it)', ""),
+    # D3-29: a filter that matched nothing is not an empty basket, and saying it is contradicts
+    # the line --list just printed about the object that is still there.
+    ("M94-purge-empty-filter-claims-an-empty-basket", "src/purge.go",
+     '\t\t\tdiagf(stderr, "nothing to purge: no entry older than %s", o.older)',
+     '\t\t\tdiagf(stderr, "nothing to purge: %s holds no live entry", quoteName(dirs.uidPath))', ""),
+    # D3-29 for the sibling mode: the basket may hold a file whose record is settled and
+    # --list shows it, so "no live entry" is the claim the mode may make.
+    ("M95-restore-empty-basket-claims-no-objects", "src/restore.go",
+     'diagf(stderr, "nothing to restore: %s holds no live entry", quoteName(dirs.uidPath))',
+     'diagf(stderr, "nothing to restore: %s holds no objects", quoteName(dirs.uidPath))', ""),
 ]
 
 

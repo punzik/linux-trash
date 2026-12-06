@@ -380,7 +380,7 @@ func TestPurgeAllOnAnEmptyBasketSaysSo(t *testing.T) {
 	if code != exitOK || out != "" {
 		t.Fatalf("exit = %d, stdout %q; want 0 and silence", code, out)
 	}
-	if want := "holds no objects"; !strings.Contains(errOut, want) {
+	if want := "holds no live entry"; !strings.Contains(errOut, want) {
 		t.Errorf("stderr = %q, want it to say %q", errOut, want)
 	}
 }
@@ -489,12 +489,12 @@ func TestAC21PurgeOlderThanTakesOnlyWhatIsOld(t *testing.T) {
 		t.Errorf("the new record is %q, want %q", rec.State, stateTrashed)
 	}
 
-	// A filter that names nothing selects nothing, and says so rather than exiting in silence.
+	// A filter that names nothing says which filter, not that the basket is empty (D3-29).
 	code, _, errOut = purgeFrom(t, s.x, "", "--purge", "--older-than=3650d", "-f")
 	if code != exitOK {
 		t.Fatalf("exit = %d, want %d; stderr %q", code, exitOK, errOut)
 	}
-	if want := "holds no objects"; !strings.Contains(errOut, want) {
+	if want := "no entry older than 3650d"; !strings.Contains(errOut, want) {
 		t.Errorf("stderr = %q, want it to say %q", errOut, want)
 	}
 }

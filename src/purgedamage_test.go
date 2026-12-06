@@ -309,3 +309,77 @@ func TestPurgeOfAnEmptyOperandListIsAUsageError(t *testing.T) {
 		t.Errorf("the basket holds %v, want the object untouched", names)
 	}
 }
+
+// TestPurgeAllNamesTheRecordsItCannotPurge is D3-28, and it is D3-16 applied to the sibling mode:
+// --all names every live record, so a record the state gate cannot purge is answered on stderr
+// with its reason and makes the run a failure, while the rest of the selection is still purged.
+// A --all that took only `trashed` left the other records out of the run in silence, and a run
+// over nothing but a staged record said "holds no objects" over a basket whose object was still
+// there.
+func TestPurgeAllNamesTheRecordsItCannotPurge(t *testing.T) {
+	s := newListScratch(t)
+	writeFile(t, filepath.Join(s.x, "live.txt"))
+	moveTo(t, s.x, "live.txt")
+	liveID := listIDFor(t, s.x, "live.txt")
+	// D3-1: the move was journalled and did not complete, so whether the object is in the basket
+	// is a fact --fsck settles, and --purge has no mandate to guess it.
+	damagedRecord(t, s, "stuck", stateStaged, filepath.Join(s.x, "stuck.txt"), false)
+
+	code, _, errOut := purgeFrom(t, s.x, "", "--purge", "--all", "-f")
+	if code != exitFailure {
+		t.Errorf("exit = %d, want %d: a record the run could not purge is a failure", code, exitFailure)
+	}
+	if !strings.Contains(errOut, "did not complete") || !strings.Contains(errOut, quoteName("stuck")) {
+		t.Errorf("stderr = %q, want the staged record answered with its reason and its id", errOut)
+	}
+	// The refusal is per record, not per run: the object that could be purged was.
+	if rec := lastRecord(t, s.uidDir, liveID); rec.State != statePurged {
+		t.Errorf("the trashed record is %q, want %q", rec.State, statePurged)
+	}
+	if rec := lastRecord(t, s.uidDir, "stuck"); rec.State != stateStaged {
+		t.Errorf("the staged record is %q after the run, want it left as it was", rec.State)
+	}
+	if names := sortedNames(objectNames(t, s.uidDir)); len(names) != 1 || names[0] != "stuck" {
+		t.Errorf("the basket holds %v, want the staged object left alone", names)
+	}
+}
+
+// TestPurgeQuestionCountsOnlyWhatWillBeDeleted is D3-28's other half: the state gate runs before
+// the question, so the question promises what the run will do, not what the selection happens to
+// hold. The staged record in this fixture is selected and counted nowhere.
+func TestPurgeQuestionCountsOnlyWhatWillBeDeleted(t *testing.T) {
+	s := newListScratch(t)
+	writeFile(t, filepath.Join(s.x, "live.txt"))
+	moveTo(t, s.x, "live.txt")
+	damagedRecord(t, s, "stuck", stateStaged, filepath.Join(s.x, "stuck.txt"), false)
+
+	code, _, errOut := purgeFrom(t, s.x, "n\n", "--purge", "--all", "---presume-input-tty")
+	if code != exitOK {
+		t.Fatalf("exit = %d, want %d; stderr %q", code, exitOK, errOut)
+	}
+	if !strings.Contains(errOut, "trash: purge 1 object") {
+		t.Errorf("stderr = %q, want the question to count the record it will purge", errOut)
+	}
+	if strings.Contains(errOut, "purge 2 object") {
+		t.Errorf("stderr = %q: the question promised a record the gate refuses", errOut)
+	}
+}
+
+// TestPurgeRefusesWithoutATerminalOnlyWhenThereIsSomethingToAsk: the "use -f" answer names what
+// -f would change, and with nothing deletable in the selection it points at an answer that says
+// there is nothing to do. The per-record reason is the whole answer here.
+func TestPurgeRefusesWithoutATerminalOnlyWhenThereIsSomethingToAsk(t *testing.T) {
+	s := newListScratch(t)
+	damagedRecord(t, s, "old", stateRestored, filepath.Join(s.x, "old.txt"), true)
+
+	code, _, errOut := purgeFrom(t, s.x, "", "--purge", "old")
+	if code != exitFailure {
+		t.Errorf("exit = %d, want %d", code, exitFailure)
+	}
+	if strings.Contains(errOut, "stdin is not a terminal") {
+		t.Errorf("stderr = %q: there was nothing to ask about, so -f is not the answer", errOut)
+	}
+	if !strings.Contains(errOut, "already restored") {
+		t.Errorf("stderr = %q, want the reason the record stays", errOut)
+	}
+}

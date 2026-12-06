@@ -164,11 +164,19 @@ func purgeMode(o *options, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	if len(items) == 0 {
-		if o.all || o.value("--older-than") {
+		switch {
+		case o.all:
 			// One line, not silence, for an empty scope: "nothing to purge" and "I did not
 			// understand you" must not sound alike, and both exit 0 — a scope names a region
-			// rather than an object, and an empty region is a complete answer (D3-17).
-			diagf(stderr, "nothing to purge: %s holds no objects", quoteName(dirs.uidPath))
+			// rather than an object, and an empty region is a complete answer (D3-17). The
+			// word is "entry", not "object": the basket may hold a file whose record is
+			// settled, and --list would have shown it a second ago (D3-29).
+			diagf(stderr, "nothing to purge: %s holds no live entry", quoteName(dirs.uidPath))
+		case o.value("--older-than"):
+			// D3-29: a filter that named nothing is not an empty basket. "holds no objects"
+			// there contradicted the line --list had just shown, so the answer names the
+			// filter that selected nothing.
+			diagf(stderr, "nothing to purge: no entry older than %s", o.older)
 		}
 		return boolExit(failed > 0)
 	}
@@ -183,8 +191,21 @@ func purgeMode(o *options, stdin io.Reader, stdout, stderr io.Writer) int {
 	// per file — `-i` already asks per object, and a second question of the same shape would
 	// make either of them useless. The answer is read by the same yesno as every other
 	// question of the program, whose default is "no".
-	if !o.ignoreMissingFiles {
-		code, proceed := purgeConfirm(o, stdin, items, stop, stderr)
+	//
+	// D3-28: the state gate runs before the question, so the question promises only what the
+	// run will do. A record it refuses is answered on stderr by the loop below, and a
+	// selection it refuses entirely has nothing to ask about: "purge 0 objects?" would be a
+	// question whose only honest answer is no, and asking it would also turn a run with
+	// nothing to delete into a non-TTY refusal instead of the reason the record stays.
+	deletable := make([]purgeItem, 0, len(items))
+	for _, it := range items {
+		if purgeableState(it) == nil {
+			deletable = append(deletable, it)
+		}
+	}
+
+	if !o.ignoreMissingFiles && len(deletable) > 0 {
+		code, proceed := purgeConfirm(o, stdin, deletable, stop, stderr)
 		if !proceed {
 			return code
 		}
@@ -318,8 +339,12 @@ func selectPurgeItems(records map[string]indexRecord, present map[string]bool,
 	}
 
 	if o.all {
+		// D3-28: --all names every live record, the way --restore --all does (D3-16). A record
+		// the gate cannot purge is selected anyway and answered on stderr with its reason,
+		// instead of disappearing from the run in silence: a mode that skips the user's
+		// objects without a word is the shape 3a already knew as a major.
 		for id, rec := range records {
-			if rec.State == stateTrashed {
+			if liveRecordState(rec.State) {
 				add(id)
 			}
 		}
@@ -335,7 +360,7 @@ func selectPurgeItems(records map[string]indexRecord, present map[string]bool,
 		}
 		cutoff := now.Add(-dur)
 		for id, rec := range records {
-			if rec.State != stateTrashed {
+			if !liveRecordState(rec.State) {
 				continue
 			}
 			when, err := time.Parse(time.RFC3339, rec.UTC)
