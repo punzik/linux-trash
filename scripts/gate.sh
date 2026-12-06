@@ -654,7 +654,7 @@ _inside_step() {
 		suite) _this_suite ;;
 		test2) _this_test2 ;;
 		race) CC=clang go test -race -count=1 ./src/ ;;
-		corpus) go test ./src/ -run TestAC3ParityCorpus -v -count=1 ;;
+		corpus) _this_corpus ;;
 		retry) go test ./src/ -run TestCollisionRetryTakesTheNextSuffix -count=1 -v ;;
 		baseline) _this_baseline ;;
 		portbuild) bash scripts/portbuild.sh ;;
@@ -919,6 +919,33 @@ _this_ac15() {
 	# `trash-ac*` one level under /scratch. It is removed here, by the same literal path
 	# it was created at, so a step that passed leaves nothing behind.
 	rm -rf /scratch/trash-ac15
+	return "$rc"
+}
+
+_this_corpus() {
+	# The corpus is a parity check against the recorded behaviour of rm, and `go test -run`
+	# exits 0 when the pattern matches no test: a renamed test would leave this step printing
+	# "ok" for a check that did not happen. The verdict is read from the line the test prints
+	# when it really compared something, the way _this_ac15 reads its measurement.
+	local out rc
+	out=$(mktemp)
+	if go test ./src/ -run '^TestAC3ParityCorpus$' -v -count=1 >"$out" 2>&1; then
+		rc=0
+	else
+		rc=1
+	fi
+	sed -n 's/^ *parity_test\.go:[0-9]*: //p' "$out" | grep -E '^AC-3: ' || true
+	if grep -q '^--- SKIP' "$out"; then
+		echo "the corpus skipped, so the comparison did not happen:"
+		grep -A1 '^--- SKIP' "$out" | sed 's/^/  /'
+		rc=1
+	fi
+	if [ "$rc" = 0 ] && ! grep -q 'AC-3: .* compared against the recorded baseline' "$out"; then
+		echo "the corpus step reported success without reporting what it compared; no test named TestAC3ParityCorpus ran"
+		rc=1
+	fi
+	[ "$rc" = 0 ] || sed -n '1,60p' "$out"
+	rm -f "$out"
 	return "$rc"
 }
 
