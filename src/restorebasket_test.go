@@ -28,7 +28,7 @@ func TestRestoreRefusesARecordWhoseSourceIsInTheBasket(t *testing.T) {
 	s := newListScratch(t)
 	damagedRecord(t, s, "in-basket", stateTrashed, filepath.Join(s.uidDir, "landed.txt"), false)
 
-	code, out, errOut := runFrom(t, s.x, "--restore", "in-basket")
+	code, out, errOut := runFrom(t, s.x, "--restore=in-basket")
 	if code != exitFailure {
 		t.Errorf("exit = %d, want %d", code, exitFailure)
 	}
@@ -70,7 +70,7 @@ func TestRestoreRefusesARecordWhoseSourceIsInAnotherBasket(t *testing.T) {
 	}
 	damagedRecord(t, s, "foreign", stateTrashed, filepath.Join(foreign, "landed.txt"), false)
 
-	code, _, errOut := runFrom(t, s.x, "--restore", "foreign")
+	code, _, errOut := runFrom(t, s.x, "--restore=foreign")
 	if code != exitFailure {
 		t.Errorf("exit = %d, want %d", code, exitFailure)
 	}

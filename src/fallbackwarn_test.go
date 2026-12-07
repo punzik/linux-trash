@@ -136,7 +136,7 @@ func TestFallbackWarnsInEveryMode(t *testing.T) {
 	}{
 		{"list", []string{"--list"}},
 		{"fsck", []string{"--fsck"}},
-		{"restore", []string{"--restore", "260101000000-absent"}},
+		{"restore", []string{"--restore=260101000000-absent"}},
 		{"purge", []string{"--purge", "-f", "260101000000-absent"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

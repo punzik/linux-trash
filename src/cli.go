@@ -88,6 +88,7 @@ type options struct {
 	jsonOut bool
 	path    string
 	to      string
+	ids     []string // --restore=<id>, repeatable (FR-52)
 	older   string
 	compact bool
 
@@ -448,11 +449,13 @@ func (o *options) apply(id string, value string, hasValue bool) error {
 		// --path= does.
 		o.older = value
 	case "--restore":
-		// FR-52 gives an id two spellings, as an operand and as the value of --restore, so
-		// they are stored the same way and a line with both selects the union of what they
-		// name. --restore with no value only selects the mode.
+		// FR-52 (rev.35) gives the two kinds of name their own place: an id is the value
+		// of --restore, a source path is an operand. They are stored apart because they
+		// are matched by different rules, and a line that uses both is refused rather
+		// than guessed at (combinations.go). --restore with no value only selects the
+		// mode. An empty value selects nothing and is dropped, as before.
 		if hasValue && value != "" {
-			o.operands = append(o.operands, value)
+			o.ids = append(o.ids, value)
 		}
 	case "--fs":
 		// FR-50: which filesystem's basket --list reads. Stored as written and resolved

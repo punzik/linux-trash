@@ -8,7 +8,8 @@ import (
 )
 
 // How --restore decides what to restore (FR-52, D3-16, D3-17, D3-20, D3-21): the ids, --all,
-// --path, and what each of them answers when it names nothing. The cases are apart from the
+// --path, and what each of them answers when it names nothing. The operand spelling of a
+// source path lives in restoreoperand_test.go (FR-52, rev.35). The cases are apart from the
 // write itself, which lives in restore_test.go and restoredamage_test.go, because a selection
 // bug shows up as the wrong set of objects moving — a fact about the command line rather than
 // about the destination.
@@ -57,18 +58,18 @@ func TestRestoreWithoutASelectionIsFR52(t *testing.T) {
 	// accompaniment to a command-line refusal, the same pair FR-7 prints for a missing operand
 	// (main_test.go pins that one), and a refusal of a selection would be the odd one out
 	// without it.
-	if want := "trash: --restore requires an id, --path or --all\n" + tryHelp + "\n"; errOut != want {
+	if want := "trash: --restore requires an id, a path or --all\n" + tryHelp + "\n"; errOut != want {
 		t.Errorf("stderr = %q, want %q", errOut, want)
 	}
 
 	// An empty operand names nothing. It is not the FR-52 case above — a selection was made,
-	// it is just empty — and the answer is the one for an id the journal does not hold.
+	// it is just empty — and the answer is the one for a path the journal never heard of.
 	code, _, errOut = runFrom(t, s.x, "--restore", "")
 	if code != exitFailure {
 		t.Errorf("empty operand exit = %d, want %d (stderr %q)", code, exitFailure, errOut)
 	}
-	if !strings.Contains(errOut, "cannot restore ''") {
-		t.Errorf("stderr = %q, want the empty id named in the record error", errOut)
+	if !strings.Contains(errOut, "no entry recorded from ''") {
+		t.Errorf("stderr = %q, want the empty path named in the selector error", errOut)
 	}
 
 	// --restore= is the same accident written inside the option (FR-52's second spelling).
@@ -79,13 +80,11 @@ func TestRestoreWithoutASelectionIsFR52(t *testing.T) {
 	if code != exitFailure {
 		t.Errorf("--restore= exit = %d, want %d (stderr %q)", code, exitFailure, errOut)
 	}
-	if want := "trash: --restore requires an id, --path or --all\n" + tryHelp + "\n"; errOut != want {
+	if want := "trash: --restore requires an id, a path or --all\n" + tryHelp + "\n"; errOut != want {
 		t.Errorf("--restore= stderr = %q, want %q", errOut, want)
 	}
 
-	// One id given the other way, with `--restore=<id>`, must work: the option and the operand
-	// are two spellings of the same selection (FR-52), so the id inside the option has to be
-	// the id the mode acts on.
+	// The id spelling inside the option has to name the id the mode acts on (FR-52).
 	if code, out, errOut := runFrom(t, s.x, "--restore="+listIDFor(t, s.x, "one.txt")); code != exitOK {
 		t.Fatalf("--restore=<id> exit = %d, stdout %q, stderr %q", code, out, errOut)
 	}
@@ -103,7 +102,7 @@ func TestRestoreNamesEveryUnknownIDItWasGiven(t *testing.T) {
 	moveTo(t, s.x, "one.txt")
 	real := listIDFor(t, s.x, "one.txt")
 
-	code, out, errOut := runFrom(t, s.x, "--restore", "no-such-id", real)
+	code, out, errOut := runFrom(t, s.x, "--restore=no-such-id", "--restore="+real)
 	if code != exitFailure {
 		t.Errorf("exit = %d, want %d", code, exitFailure)
 	}
@@ -117,38 +116,6 @@ func TestRestoreNamesEveryUnknownIDItWasGiven(t *testing.T) {
 	// leave the good object in the basket.
 	if _, err := lstatPath(filepath.Join(s.x, "one.txt")); err != nil {
 		t.Errorf("%s was not restored after its neighbour failed: %v", "one.txt", err)
-	}
-}
-
-// TestRestoreNamesAPathOperandAsTheWrongKindOfName is the confusion the two modes make
-// possible: --list finds an object from a source-path operand (FR-50), so the same argument
-// in front of --restore names nothing (FR-52 takes ids). The refusal has to say both that the
-// id is unknown and what kind of name was expected — otherwise the user re-types the same
-// argument and gets the same line.
-func TestRestoreNamesAPathOperandAsTheWrongKindOfName(t *testing.T) {
-	s := newListScratch(t)
-	src := filepath.Join(s.x, "one.txt")
-	writeFile(t, src)
-	moveTo(t, s.x, "one.txt")
-
-	code, out, errOut := runFrom(t, s.x, "--restore", src)
-	if code != exitFailure {
-		t.Errorf("exit = %d, want %d", code, exitFailure)
-	}
-	if out != "" {
-		t.Errorf("stdout = %q, want empty", out)
-	}
-	if !strings.Contains(errOut, "cannot restore '"+src+"': no such entry in the basket") {
-		t.Errorf("stderr = %q, want the path named as an unknown id", errOut)
-	}
-	if !strings.Contains(errOut, "use --path") {
-		t.Errorf("stderr = %q, want the pointer to the selector that takes a path", errOut)
-	}
-	// An id, which cannot contain a separator, gets the plain sentence: the hint is for the
-	// case that could not have been an id, not for every unknown name.
-	if code, _, errOut := runFrom(t, s.x, "--restore", "no-such-id"); code != exitFailure ||
-		errOut != "trash: cannot restore 'no-such-id': no such entry in the basket\n" {
-		t.Errorf("run exit = %d, stderr = %q, want the plain unknown-id line", code, errOut)
 	}
 }
 
@@ -278,7 +245,7 @@ func TestRestoreSucceedsInSilenceIsD318(t *testing.T) {
 	moveTo(t, s.x, "quiet.txt")
 	id := listIDFor(t, s.x, "quiet.txt")
 
-	for _, argv := range [][]string{{"--restore", id}, {"--restore", "--all"}, {"--restore", "--path=" + s.x}} {
+	for _, argv := range [][]string{{"--restore=" + id}, {"--restore", "--all"}, {"--restore", "--path=" + s.x}} {
 		code, out, errOut := runFrom(t, s.x, argv...)
 		if code != exitOK {
 			t.Errorf("run(%v) exit = %d, stderr %q", argv, code, errOut)
@@ -300,7 +267,7 @@ func TestRestoreRejectsTheVerbosityOption(t *testing.T) {
 	moveTo(t, s.x, "one.txt")
 	id := listIDFor(t, s.x, "one.txt")
 
-	code, _, errOut := runFrom(t, s.x, "--restore", "-v", id)
+	code, _, errOut := runFrom(t, s.x, "-v", "--restore="+id)
 	if code != exitFailure {
 		t.Errorf("exit = %d, want %d", code, exitFailure)
 	}
@@ -321,7 +288,7 @@ func TestRestoreOfASymlinkReturnsASymlink(t *testing.T) {
 	moveTo(t, s.x, "link")
 
 	id := listIDFor(t, s.x, "link")
-	if code, out, errOut := runFrom(t, s.x, "--restore", id); code != exitOK {
+	if code, out, errOut := runFrom(t, s.x, "--restore="+id); code != exitOK {
 		t.Fatalf("--restore exit = %d, stdout %q, stderr %q", code, out, errOut)
 	}
 	target, err := os.Readlink(link)
@@ -346,7 +313,7 @@ func TestRestoreRoundTripPreservesBytesInTheName(t *testing.T) {
 	moveTo(t, s.x, raw)
 
 	id := listIDFor(t, s.x, raw)
-	if code, out, errOut := runFrom(t, s.x, "--restore", id); code != exitOK {
+	if code, out, errOut := runFrom(t, s.x, "--restore="+id); code != exitOK {
 		t.Fatalf("--restore exit = %d, stdout %q, stderr %q", code, out, errOut)
 	}
 	entries, err := os.ReadDir(s.x)

@@ -89,5 +89,13 @@ func checkOptionConflicts(o *options) error {
 		}
 		return newUsageError("option %s cannot be combined with %s", r.id, ms[0].id)
 	}
+
+	// FR-52 (rev.35): an id is the value of --restore and a source path is an operand.
+	// Accepting both at once would leave the reader of the line guessing which rule
+	// each name was matched by, so the command line is refused before anything is
+	// opened — the same answer a wrong combination of options gets (FR-2a).
+	if m == modeRestore && len(o.ids) > 0 && len(o.operands) > 0 {
+		return newUsageError("option --restore with an id cannot be combined with a path operand")
+	}
 	return nil
 }

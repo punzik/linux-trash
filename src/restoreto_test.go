@@ -42,7 +42,7 @@ func TestAC20RestoreToAnotherDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, out, errOut := runFrom(t, s.root, "--restore", "--to="+dest, id)
+	code, out, errOut := runFrom(t, s.root, "--restore="+id, "--to="+dest)
 	if code != exitOK {
 		t.Fatalf("--restore --to exit = %d, stdout %q, stderr %q", code, out, errOut)
 	}
@@ -68,7 +68,7 @@ func TestRestoreToDoesNotCreateDirectories(t *testing.T) {
 
 	id := listIDFor(t, s.x, "one.txt")
 	missing := filepath.Join(s.root, "not", "made")
-	code, _, errOut := runFrom(t, s.x, "--restore", "--to="+missing, id)
+	code, _, errOut := runFrom(t, s.x, "--restore="+id, "--to="+missing)
 	if code != exitFailure {
 		t.Fatalf("exit = %d, want %d, stderr %q", code, exitFailure, errOut)
 	}
@@ -99,7 +99,7 @@ func TestRestoreToRefusesTheBasket(t *testing.T) {
 			if dest == "trash" {
 				target = filepath.Join(s.root, trashDirName)
 			}
-			code, _, errOut := runFrom(t, s.x, "--restore", "--to="+target, id)
+			code, _, errOut := runFrom(t, s.x, "--restore="+id, "--to="+target)
 			if code != exitFailure {
 				t.Fatalf("exit = %d, want %d, stderr %q", code, exitFailure, errOut)
 			}

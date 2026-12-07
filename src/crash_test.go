@@ -9,7 +9,7 @@ package main
 // one for a test is what AC-24 forbids. The witness polls the journal like the
 // collision test's witness and fires while the window is open â a `staged` record with
 // no `trashed` pair and at least one completed move behind it (D4-12): the completed
-// ones whose `--restore <id>` returns the file, the interrupted one that `--fsck`
+// ones whose `--restore=<id>` returns the file, the interrupted one that `--fsck`
 // classifies as `staged` while `--restore` refuses it (D3-1).
 //
 // The fixture stands on a disk-backed root (/srv/np): the window is the journal's
@@ -47,7 +47,7 @@ const crashRoundTimeout = 30 * time.Second
 
 // TestAC14CrashBetweenPhasesKeepsEveryObject is AC-14: SIGKILL between the phases of
 // FR-42 leaves every object accounted for; `--fsck` classifies the interrupted record
-// as `staged`; `--restore <id>` returns the file of every completed move (D4-12).
+// as `staged`; `--restore=<id>` returns the file of every completed move (D4-12).
 func TestAC14CrashBetweenPhasesKeepsEveryObject(t *testing.T) {
 	dir, wantWindow := slowSyncDir(t)
 	t.Logf("the window the killer aims at is the journal's flush to disk; this root flushes in %s", wantWindow)
@@ -365,7 +365,7 @@ func verifyCrashInvariants(t *testing.T, f crashFixture) {
 
 	// --restore on the interrupted id refuses (D3-1) and moves nothing.
 	before := objectLocation(t, f, stagedID)
-	code, out, errOut := runFrom(t, f.dir, "--restore", stagedID)
+	code, out, errOut := runFrom(t, f.dir, "--restore="+stagedID)
 	if code == exitOK {
 		t.Errorf("round %s: --restore accepted the interrupted record %q", round, stagedID)
 	}
@@ -393,7 +393,7 @@ func verifyCrashInvariants(t *testing.T, f crashFixture) {
 			t.Errorf("round %s: the record %q ended in %q, want trashed", round, id, rec.State)
 			continue
 		}
-		code, out, errOut := runFrom(t, f.dir, "--restore", id)
+		code, out, errOut := runFrom(t, f.dir, "--restore="+id)
 		if code != exitOK {
 			t.Errorf("round %s: --restore of completed move %q exited %d: %s%s",
 				round, id, code, out, errOut)

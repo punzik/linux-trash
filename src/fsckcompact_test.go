@@ -107,7 +107,7 @@ func TestAC22EverythingRestorableAfterCompact(t *testing.T) {
 		t.Fatalf("--fsck --compact exit = %d, want %d (stdout %q, stderr %q)", code, exitOK, out, errOut)
 	}
 	for _, id := range []string{idOne, idTwo} {
-		code, out, errOut := runFrom(t, s.x, "--restore", id)
+		code, out, errOut := runFrom(t, s.x, "--restore="+id)
 		if code != exitOK {
 			t.Fatalf("--restore %s after compaction exit = %d (stdout %q, stderr %q)", id, code, out, errOut)
 		}

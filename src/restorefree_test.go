@@ -29,7 +29,7 @@ func TestRestoreUnderTwoOccupiedNamesTakesTheSecondSuffix(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, out, errOut := runFrom(t, s.x, "--restore", "-f", id)
+	code, out, errOut := runFrom(t, s.x, "-f", "--restore="+id)
 	if code != exitOK {
 		t.Fatalf("--restore -f exit = %d, stdout %q, stderr %q", code, out, errOut)
 	}

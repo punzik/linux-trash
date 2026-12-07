@@ -408,7 +408,7 @@ MUTANTS = [
     # FR-52: the refusal to guess a selection. Without it a bare --restore walks the whole
     # basket, which is the one thing D-20 exists to prevent.
     ("M59-restore-treats-no-selection-as-all", "src/restore.go",
-     '\tif len(o.operands) == 0 && !o.all && !o.value("--path") {',
+     '\tif len(o.operands) == 0 && len(o.ids) == 0 && !o.all && !o.value("--path") {',
      '\tif false {', ""),
     # D3-16: --all widens to the live records of the basket. Widening it to every record is
     # how a journal of history becomes a list of write instructions.
@@ -451,7 +451,7 @@ MUTANTS = [
     # ones that cannot be honoured are the reason for the exit code.
     ("M67-restore-forgets-the-ids-it-could-not-find", "src/restore.go",
      '\tfor _, id := range unknown {\n\t\tdiagf(stderr, "%s", (&restoreFailure{id: id, reason: unknownIDReason(id)}).Error())\n\t\tfailed++\n\t}',
-     '\tfor _, id := range unknown[:0] {\n\t\tdiagf(stderr, "%s", (&restoreFailure{id: id, reason: "no such entry in the basket"}).Error())\n\t\tfailed++\n\t}', ""),
+     '\tfor _, id := range unknown[:0] {\n\t\tdiagf(stderr, "%s", (&restoreFailure{id: id, reason: unknownIDReason(id)}).Error())\n\t\tfailed++\n\t}', ""),
     # D3-11: --path= and --to= are accidents with a shell variable, not selectors.
     ("M68-restore-accepts-an-empty-option-value", "src/restore.go",
      '\t\tif o.value(id) && optEmpty[id] == "" {',
@@ -459,8 +459,23 @@ MUTANTS = [
     # D3-21: a --path that matched nothing names something concrete, and silence with exit 0
     # would leave the user to find out by looking.
     ("M69-restore-is-silent-about-a-path-that-matched-nothing", "src/restore.go",
-     '\tif unmatchedPath != "" {\n\t\tdiagf(stderr, "%s", unmatchedPath)\n\t\tfailed++\n\t}',
-     '\tif unmatchedPath != "" {\n\t\tdiagf(stderr, "%s", unmatchedPath)\n\t}', ""),
+     '\tfor _, line := range unmatchedPaths {\n\t\tdiagf(stderr, "%s", line)\n\t\tfailed++\n\t}',
+     '\tfor _, line := range unmatchedPaths {\n\t\tdiagf(stderr, "%s", line)\n\t}', ""),
+    # FR-52 (rev.35): an id and a path operand are two kinds of name, and accepting both in
+    # one line leaves each of them matched by a rule the user did not choose.
+    ("M108-restore-mixes-an-id-with-a-path-operand", "src/combinations.go",
+     '\tif m == modeRestore && len(o.ids) > 0 && len(o.operands) > 0 {',
+     '\tif false {', ""),
+    # FR-52 (rev.35): an operand is resolved against the working directory the way a move
+    # resolves it (L-10). Returning the typed text makes `--restore notes.txt` name nothing.
+    ("M109-restore-operand-not-resolved-against-the-cwd", "src/restore.go",
+     '\tif name == "" {\n\t\treturn path\n\t}',
+     '\tif true {\n\t\treturn path\n\t}', ""),
+    # FR-52 (rev.35): the operand spelling takes the same list the move took. One operand is
+    # not the list, and the rest of what the user named would stay in the basket silently.
+    ("M110-restore-takes-only-the-first-path-operand", "src/restore.go",
+     '\tfor _, op := range o.operands {\n\t\taddSelector(op, true)\n\t}',
+     '\tfor i, op := range o.operands {\n\t\tif i > 0 {\n\t\t\tbreak\n\t\t}\n\t\taddSelector(op, true)\n\t}', ""),
     # AC-20's journal half: the record must actually say `restored`, or the object is back and
     # the basket still claims it — a discrepancy --list would report as `missing`.
     ("M70-restore-leaves-the-record-trashed", "src/restoreops.go",

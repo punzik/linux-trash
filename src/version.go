@@ -70,7 +70,7 @@ var helpText = map[string]helpEntry{
 	"--version":          {"--version", "output version information and exit"},
 
 	"--list":       {"--list", "list the trash entries of this directory"},
-	"--restore":    {"--restore[=ID]", "move an entry back to where it came from"},
+	"--restore":    {"--restore[=ID]", "move entries back; an operand is a source path"},
 	"--purge":      {"--purge", "delete entries; the only option that deletes"},
 	"--fsck":       {"--fsck", "check the trash directories and their index"},
 	"--init":       {"--init", "create a filesystem's trash directory (root)"},
@@ -78,7 +78,7 @@ var helpText = map[string]helpEntry{
 	"--fs":         {"--fs=PATH", "only the filesystem PATH belongs to"},
 	"--state":      {"--state=STATE", "only entries in this state"},
 	"--json":       {"--json", "JSONL on stdout, no human-readable text"},
-	"--path":       {"--path=SRC", "the entry that came from this path"},
+	"--path":       {"--path=SRC", "entries from this path or from inside it"},
 	"--to":         {"--to=DIR", "restore into DIR, not where it came from"},
 	"--older-than": {"--older-than=DURATION", "entries older than DURATION"},
 	"--compact":    {"--compact", "rewrite the index (with --fsck)"},

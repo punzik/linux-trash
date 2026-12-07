@@ -50,7 +50,7 @@ func TestRestoreRefusesARecordWithNoSourcePath(t *testing.T) {
 	s := newListScratch(t)
 	damagedRecord(t, s, "no-src", stateTrashed, "", false)
 
-	code, out, errOut := runFrom(t, s.x, "--restore", "no-src")
+	code, out, errOut := runFrom(t, s.x, "--restore=no-src")
 	if code != exitFailure {
 		t.Errorf("exit = %d, want %d", code, exitFailure)
 	}
@@ -63,7 +63,7 @@ func TestRestoreRefusesARecordWithNoSourcePath(t *testing.T) {
 	// The hint is a sentence about a flag the user has not tried yet. Once they have, telling
 	// them to write it again is noise: --to supplies the directory but no file name, and the
 	// record still cannot say what to call the object.
-	code, _, errOut = runFrom(t, s.x, "--restore", "--to="+s.root, "no-src")
+	code, _, errOut = runFrom(t, s.x, "--restore=no-src", "--to="+s.root)
 	if code != exitFailure {
 		t.Errorf("--to exit = %d, want %d", code, exitFailure)
 	}
@@ -84,7 +84,7 @@ func TestRestoreRefusesARelativeSource(t *testing.T) {
 	s := newListScratch(t)
 	damagedRecord(t, s, "rel-src", stateTrashed, "sub/one.txt", false)
 
-	code, _, errOut := runFrom(t, s.x, "--restore", "rel-src")
+	code, _, errOut := runFrom(t, s.x, "--restore=rel-src")
 	if code != exitFailure {
 		t.Fatalf("exit = %d, want %d, stderr %q", code, exitFailure, errOut)
 	}
@@ -112,7 +112,7 @@ func TestRestoreWithToTakesOnlyTheNameFromARelativeSource(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, out, errOut := runFrom(t, s.root, "--restore", "--to="+dest, "rel-src")
+	code, out, errOut := runFrom(t, s.root, "--restore=rel-src", "--to="+dest)
 	if code != exitOK {
 		t.Fatalf("exit = %d, stdout %q, stderr %q", code, out, errOut)
 	}
@@ -134,7 +134,7 @@ func TestRestoreRefusesADotAsAnID(t *testing.T) {
 			s := newListScratch(t)
 			damagedRecord(t, s, id, stateTrashed, filepath.Join(s.x, "one.txt"), true)
 
-			code, _, errOut := runFrom(t, s.x, "--restore", id)
+			code, _, errOut := runFrom(t, s.x, "--restore="+id)
 			if code != exitFailure {
 				t.Errorf("exit = %d, want %d, stderr %q", code, exitFailure, errOut)
 			}
@@ -161,7 +161,7 @@ func TestRestoreRefusesAStagedRecord(t *testing.T) {
 	s := newListScratch(t)
 	damagedRecord(t, s, "staged-one", stateStaged, filepath.Join(s.x, "one.txt"), false)
 
-	code, _, errOut := runFrom(t, s.x, "--restore", "staged-one")
+	code, _, errOut := runFrom(t, s.x, "--restore=staged-one")
 	if code != exitFailure {
 		t.Fatalf("exit = %d, want %d, stderr %q", code, exitFailure, errOut)
 	}
@@ -189,7 +189,7 @@ func TestRestoreRefusesAnErrorRecord(t *testing.T) {
 	s := newListScratch(t)
 	damagedRecord(t, s, "err-one", stateError, filepath.Join(s.x, "one.txt"), false)
 
-	code, _, errOut := runFrom(t, s.x, "--restore", "err-one")
+	code, _, errOut := runFrom(t, s.x, "--restore=err-one")
 	if code != exitFailure {
 		t.Fatalf("exit = %d, want %d, stderr %q", code, exitFailure, errOut)
 	}
@@ -212,7 +212,7 @@ func TestRestoreRefusesARecordWithNoObject(t *testing.T) {
 	s := newListScratch(t)
 	damagedRecord(t, s, "gone-one", stateTrashed, filepath.Join(s.x, "one.txt"), true)
 
-	code, _, errOut := runFrom(t, s.x, "--restore", "gone-one")
+	code, _, errOut := runFrom(t, s.x, "--restore=gone-one")
 	if code != exitFailure {
 		t.Fatalf("exit = %d, want %d, stderr %q", code, exitFailure, errOut)
 	}
@@ -231,7 +231,7 @@ func TestRestoreRefusesAStateItDoesNotKnow(t *testing.T) {
 	s := newListScratch(t)
 	damagedRecord(t, s, "odd-state", "shiny", filepath.Join(s.x, "one.txt"), false)
 
-	code, _, errOut := runFrom(t, s.x, "--restore", "odd-state")
+	code, _, errOut := runFrom(t, s.x, "--restore=odd-state")
 	if code != exitFailure {
 		t.Fatalf("exit = %d, want %d, stderr %q", code, exitFailure, errOut)
 	}
@@ -299,7 +299,7 @@ func TestRestoreReportsABrokenJournalLineAndKeepsGoing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, out, errOut := runFrom(t, s.x, "--restore", id)
+	code, out, errOut := runFrom(t, s.x, "--restore="+id)
 	if code != exitOK {
 		t.Fatalf("exit = %d, stdout %q, stderr %q", code, out, errOut)
 	}
@@ -327,7 +327,7 @@ func TestRestoreOnAnAbsentBasketDoesNotCreateOne(t *testing.T) {
 	}
 
 	t.Run("an id", func(t *testing.T) {
-		code, _, errOut := runFrom(t, s.x, "--restore", "whatever-id")
+		code, _, errOut := runFrom(t, s.x, "--restore=whatever-id")
 		if code != exitFailure {
 			t.Errorf("exit = %d, want %d (stderr %q)", code, exitFailure, errOut)
 		}
@@ -372,7 +372,7 @@ func TestRestoreLeavesTheBasketUsableAfterAFailure(t *testing.T) {
 	freeID := listIDFor(t, s.x, "free.txt")
 
 	before := len(journalRecords(t, s.uidDir))
-	code, _, errOut := runFrom(t, s.x, "--restore", blockedID, freeID)
+	code, _, errOut := runFrom(t, s.x, "--restore="+blockedID, "--restore="+freeID)
 	if code != exitFailure {
 		t.Errorf("exit = %d, want %d (stderr %q)", code, exitFailure, errOut)
 	}
@@ -417,7 +417,7 @@ func TestRestoreDoesNotFollowASymlinkAtTheDestination(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, _, errOut := runFrom(t, s.x, "--restore", id)
+	code, _, errOut := runFrom(t, s.x, "--restore="+id)
 	if code != exitFailure {
 		t.Fatalf("exit = %d, want %d, stderr %q", code, exitFailure, errOut)
 	}
@@ -451,7 +451,7 @@ func TestRestoreDoesNotTouchTheObjectMetadataFromTheRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, _, errOut := runFrom(t, s.x, "--restore", id)
+	code, _, errOut := runFrom(t, s.x, "--restore="+id)
 	if code != exitOK {
 		t.Fatalf("exit = %d, stderr %q", code, errOut)
 	}

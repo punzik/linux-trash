@@ -135,7 +135,7 @@ func TestAC20RestoreReturnsTheObjectToItsPlace(t *testing.T) {
 	}
 
 	id := listIDFor(t, s.x, "notes.txt")
-	code, out, errOut := runFrom(t, s.x, "--restore", id)
+	code, out, errOut := runFrom(t, s.x, "--restore="+id)
 	if code != exitOK || out != "" || errOut != "" {
 		t.Fatalf("--restore exit = %d, stdout %q, stderr %q", code, out, errOut)
 	}
@@ -214,7 +214,7 @@ func TestAC20RestoreOfADirectoryIsTheWholeTree(t *testing.T) {
 	moveTo(t, s.x, "project")
 
 	id := listIDFor(t, s.x, "project")
-	if code, out, errOut := runFrom(t, s.x, "--restore", id); code != exitOK {
+	if code, out, errOut := runFrom(t, s.x, "--restore="+id); code != exitOK {
 		t.Fatalf("--restore exit = %d, stdout %q, stderr %q", code, out, errOut)
 	}
 	for _, want := range []string{"a.txt", filepath.Join("sub", "b.txt")} {
@@ -241,7 +241,7 @@ func TestAC20RestoreUnderAFreeName(t *testing.T) {
 	// only copy of it is the file this test is comparing against, and a bug that changed the
 	// metadata on the way out would otherwise be compared with itself.
 	inBasket := stampOf(t, id, s)
-	code, out, errOut := runFrom(t, s.x, "--restore", "-f", id)
+	code, out, errOut := runFrom(t, s.x, "-f", "--restore="+id)
 	if code != exitOK {
 		t.Fatalf("--restore -f exit = %d, stdout %q, stderr %q", code, out, errOut)
 	}
@@ -276,7 +276,7 @@ func TestRestoreOccupiedDestinationIsAnErrorWithoutForce(t *testing.T) {
 	writeFile(t, src)
 
 	id := listIDFor(t, s.x, "cfg.ini")
-	code, out, errOut := runFrom(t, s.x, "--restore", id)
+	code, out, errOut := runFrom(t, s.x, "--restore="+id)
 	if code != exitFailure {
 		t.Errorf("exit = %d, want %d", code, exitFailure)
 	}
@@ -318,7 +318,7 @@ func TestRestoreDirectoryWithoutForceRefusesTheOccupiedParent(t *testing.T) {
 	}
 
 	id := listIDFor(t, s.x, "build")
-	code, _, errOut := runFrom(t, s.x, "--restore", id)
+	code, _, errOut := runFrom(t, s.x, "--restore="+id)
 	if code != exitFailure {
 		t.Fatalf("exit = %d, want %d, stderr %q", code, exitFailure, errOut)
 	}
@@ -348,7 +348,7 @@ func TestRestoreNeedsNoSpecialPermissionsForAnotherUsersObject(t *testing.T) {
 	moveTo(t, s.x, "secret")
 
 	id := listIDFor(t, s.x, "secret")
-	if code, out, errOut := runFrom(t, s.x, "--restore", id); code != exitOK {
+	if code, out, errOut := runFrom(t, s.x, "--restore="+id); code != exitOK {
 		t.Fatalf("--restore exit = %d, stdout %q, stderr %q", code, out, errOut)
 	}
 	if stampPath(t, src).mode != 0o000 {
@@ -390,7 +390,7 @@ func TestRestoreLeavesNoTraceOnAMissingParent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, _, errOut := runFrom(t, s.root, "--restore", id)
+	code, _, errOut := runFrom(t, s.root, "--restore="+id)
 	if code != exitFailure {
 		t.Fatalf("exit = %d, want %d, stderr %q", code, exitFailure, errOut)
 	}
@@ -414,10 +414,10 @@ func TestRestoreTwiceInARowIsAnErrorOnTheSecondRun(t *testing.T) {
 	moveTo(t, s.x, "one.txt")
 	id := listIDFor(t, s.x, "one.txt")
 
-	if code, out, errOut := runFrom(t, s.x, "--restore", id); code != exitOK {
+	if code, out, errOut := runFrom(t, s.x, "--restore="+id); code != exitOK {
 		t.Fatalf("first --restore exit = %d, stdout %q, stderr %q", code, out, errOut)
 	}
-	code, _, errOut := runFrom(t, s.x, "--restore", id)
+	code, _, errOut := runFrom(t, s.x, "--restore="+id)
 	if code != exitFailure {
 		t.Fatalf("second --restore exit = %d, want %d, stderr %q", code, exitFailure, errOut)
 	}
@@ -471,7 +471,7 @@ func TestRestoreTakesTheIdTheMachineListingPrinted(t *testing.T) {
 		t.Fatalf("the rule README states does not apply to the id it printed (%q): %v", shown.ID, err)
 	}
 
-	if code, out, errOut := runFrom(t, s.x, "--restore", id); code != exitOK {
+	if code, out, errOut := runFrom(t, s.x, "--restore="+id); code != exitOK {
 		t.Fatalf("--restore %q exit = %d, stdout %q, stderr %q", id, code, out, errOut)
 	}
 

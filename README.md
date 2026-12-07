@@ -25,7 +25,7 @@ go build -o trash ./src                  # or copy a built binary onto your PATH
 sudo trash --init /                      # once per filesystem, as root
 trash notes.txt                          # notes.txt moves to <fs-root>/.trash/<uid>/
 trash --list                             # the listing names the id of every entry
-trash --restore 261204130842-notes.txt   # back to where it came from
+trash --restore=261204130842-notes.txt   # back to where it came from
 ```
 
 `--init` creates the basket (`1777 root:root`); a move never needs it on a
@@ -60,8 +60,8 @@ names are escaped with the journal's byte convention, and a reader outside this 
 to know it: every byte of a name above `0x7F` is written as `\u00XX`, so `\u00e9` in the
 output is the single byte `0xE9`, not U+00E9 -- which on disk would be `0xC3 0xA9`. A file
 name is a byte string, and this is the only escaping that keeps the line valid JSON
-*and* returns the same bytes, so an `id` read here can be given back to `--list` or
-`--restore` unchanged. A general-purpose JSON decoder hands back code points instead: to
+*and* returns the same bytes, so an `id` read here can be given back to `--list` or to
+`--restore=<id>` unchanged. A general-purpose JSON decoder hands back code points instead: to
 recover the name, map each escape in `U+0080..U+00FF` back to one byte. The same applies to
 `src` and to `trash`, the basket path: all three are paths, and a path that lies about one
 byte is a path to somewhere else. The remaining fields (`utc`, `type`, `mode`, `err`) are
@@ -70,17 +70,25 @@ written by this program from a fixed alphabet, so they arrive as plain ASCII.
 ## Bringing an object back
 
 `--restore` takes an object out of the basket and puts it back where its record says it
-came from. It needs to be told what to restore -- one or more ids, `--restore=<id>`,
-`--path=<original path>` or `--all` -- and it says so rather than guessing.
-Ids come from `--list`, and `--list --json` is the way to read them out of a
-script.
+came from. It needs to be told what to restore, and it says so rather than guessing: an id
+is `--restore=<id>`, source paths are operands, `--path=<original path>` is the same
+selection written as an option, and `--all` names the whole basket. Ids come from
+`--list`, and `--list --json` is the way to read them out of a script.
 
 ```sh
 trash --list --all
-trash --restore 261204130842-notes.txt      # back to the path it was trashed from
+trash --restore notes.txt                     # from here, by the path it was trashed from
+trash --restore=261204130842-notes.txt        # by the id --list printed
 trash --restore --all
-trash --restore --to=/tmp/z 261204130842-notes.txt
+trash --restore --to=/tmp/z notes.txt
 ```
+
+The source path is resolved against the working directory, so the name that was typed to
+remove the object is the name that brings it back. The operand list is the one the move took:
+several paths at once, `--` before a name that would otherwise be an option, and an option
+after an operand. A directory operand selects every entry that came from inside it, as
+`--path` does. An id is not a path and a path is not an id: `trash --restore=<id> notes.txt`
+is refused on the command line, because the two names are matched by different rules.
 
 The rules worth knowing before you rely on it:
 
@@ -110,17 +118,17 @@ The rules worth knowing before you rely on it:
   contradicts the directory.
 * **It reads the basket, it does not build one.** Asking for a restore on a filesystem that
   never had a basket changes nothing. `--restore --all` on a basket that holds nothing says
-  so in one line (`nothing to restore: ...`) and exits 0; an id or a `--path` that the basket
-  has no record of is an error, because those name one thing and silence would not be an
-  answer about it.
+  so in one line (`nothing to restore: ...`) and exits 0; an id, a path operand or a
+  `--path` that the basket has no record of is an error, because those name one thing and
+  silence would not be an answer about it.
 * **Success is silent**, like `rm`. Errors go to stderr and name the id they are about; one
   record that cannot be restored does not stop the others, and the exit code says that not
   everything asked for was done.
 * **An option's value is written with `=`**: `--to=/tmp/z`, `--path=/srv/notes`. A space
   there is not an argument position -- `--to /tmp/z` leaves `--to` without a value and the
-  path becomes an id -- so the answer is `option '--to' requires an argument` and nothing is
-  moved. This is not a difference from `rm`: `rm` has no option that requires a value, and
-  the two that take one (`--interactive`, `--preserve-root`) need `=` there too --
+  path becomes an operand -- so the answer is `option '--to' requires an argument` and
+  nothing is moved. This is not a difference from `rm`: `rm` has no option that requires a
+  value, and the two that take one (`--interactive`, `--preserve-root`) need `=` there too --
   `rm --interactive bogus` and `rm --preserve-root bogus` treat `bogus` as a file, exactly as
   this build treats it as an operand.
 

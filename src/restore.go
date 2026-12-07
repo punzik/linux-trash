@@ -105,16 +105,16 @@ func restoreMode(o *options, _ io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 
-	items, unknown, unmatchedPath := selectRestoreItems(records, present, o)
+	items, unknown, unmatchedPaths := selectRestoreItems(records, present, o)
 
 	// FR-52's own sentence, and only for a line that named no selector at all. A selector
 	// that matched nothing is a different case: --all on an empty basket is a complete
 	// answer, not a syntax problem (D3-17).
-	if len(o.operands) == 0 && !o.all && !o.value("--path") {
-		return reportError(fmt.Errorf("--restore requires an id, --path or --all"), stderr)
+	if len(o.operands) == 0 && len(o.ids) == 0 && !o.all && !o.value("--path") {
+		return reportError(fmt.Errorf("--restore requires an id, a path or --all"), stderr)
 	}
 
-	if o.all && len(items) == 0 && len(unknown) == 0 && unmatchedPath == "" {
+	if o.all && len(items) == 0 && len(unknown) == 0 && len(unmatchedPaths) == 0 {
 		// One line, not silence, for both shapes of an empty basket, because "nothing to
 		// restore" and "I did not understand you" must not sound alike — and the same exit 0,
 		// because --all names a scope rather than an object and an empty scope is a complete
@@ -132,12 +132,13 @@ func restoreMode(o *options, _ io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	failed := 0
-	// A --path that matched nothing is a failure (D3-17): the line named something concrete,
-	// the way an id does, and silence would leave the user to find out that nothing came back.
-	// --all is the opposite case — it names a scope rather than an object, and an empty scope
-	// is a complete answer — which is why the absent basket above exits 0 with one line.
-	if unmatchedPath != "" {
-		diagf(stderr, "%s", unmatchedPath)
+	// A path selector that matched nothing is a failure (D3-17): the line named something
+	// concrete, the way an id does, and silence would leave the user to find out that
+	// nothing came back. --all is the opposite case — it names a scope rather than an
+	// object, and an empty scope is a complete answer — which is why the absent basket
+	// above exits 0 with one line.
+	for _, line := range unmatchedPaths {
+		diagf(stderr, "%s", line)
 		failed++
 	}
 	// An id the journal does not hold is answered per record rather than by stopping the
@@ -224,14 +225,13 @@ func refreshSelection(items []restoreItem, records map[string]indexRecord,
 	return refreshed, lost
 }
 
-// unknownIDReason is the answer to an operand the journal does not hold. The second sentence
-// is there because the mistake it prevents is the common one: --list takes a source path as
-// an operand and finds the object (FR-50), while --restore takes an id (FR-52) — so the
-// argument that worked a moment ago now names nothing. The hint costs one line only in the
-// case where the argument could not have been an id: an id is one name, never a path.
+// unknownIDReason is the answer to an id the journal does not hold. An id never contains a
+// separator, so a name that does could not have been an id at all: the mistake it prevents is
+// the mirror image of the one the operand hint covers — a path typed into the = slot
+// (FR-52, rev.35). The hint costs one line only in the case where the name could not be an id.
 func unknownIDReason(id string) string {
 	if strings.Contains(id, "/") {
-		return "no such entry in the basket; --restore selects ids, use --path for a source path"
+		return "no such entry in the basket; ids never contain '/', write the path as an operand"
 	}
 	return "no such entry in the basket"
 }
@@ -244,17 +244,19 @@ func boolExit(failed bool) int {
 	return exitOK
 }
 
-// selectRestoreItems turns the command line into the records to restore (FR-52). The three
-// selectors are a union rather than a precedence: `--all --path=x` is one selection written
-// two ways, and an id named next to `--all` names an object the selection already holds.
-// The second result lists the operands that named no record; the third is the sentence to
-// report when --path selected nothing, which the caller prints as a failure of its own.
+// selectRestoreItems turns the command line into the records to restore (FR-52). Ids arrive
+// as --restore=<id>, source paths as operands (and in --path), and --all names the whole
+// basket. Within each kind the selectors are a union rather than a precedence: `--all
+// notes.txt` is one selection written twice, and `--path=notes.txt notes.txt` names one place
+// once. Ids and path operands do not mix, and combinations.go has already refused a line
+// that tries (rev.35). The second result lists the ids that named no record; the third is the
+// sentence to report for each path selector that matched nothing (D3-21), which the caller
+// prints as a failure of its own.
 func selectRestoreItems(records map[string]indexRecord, present map[string]bool,
-	o *options) ([]restoreItem, []string, string) {
+	o *options) ([]restoreItem, []string, []string) {
 
 	var items []restoreItem
 	var unknown []string
-	pathMatches, pathRecords := 0, 0
 	seen := map[string]bool{}
 	add := func(id string) {
 		if seen[id] {
@@ -269,19 +271,45 @@ func selectRestoreItems(records map[string]indexRecord, present map[string]bool,
 		items = append(items, restoreItem{rec: rec, present: present[id]})
 	}
 
-	for _, op := range o.operands {
-		add(string(op))
+	for _, id := range o.ids {
+		add(id)
 	}
 
+	// The path selectors, --path first and then the operands in the order they were
+	// typed. The same path written twice selects once and answers once: a value and an
+	// operand that resolve to one path are one question about one place.
+	type pathSelector struct {
+		typed     string
+		resolved  string
+		byOperand bool
+	}
+	var selectors []pathSelector
+	seenPath := map[string]bool{}
+	addSelector := func(value string, byOperand bool) {
+		resolved := resolveSourceFilter(value)
+		if seenPath[resolved] {
+			return
+		}
+		seenPath[resolved] = true
+		selectors = append(selectors, pathSelector{typed: value, resolved: resolved, byOperand: byOperand})
+	}
 	if o.value("--path") {
-		want := resolveSourceFilter(o.path)
+		addSelector(o.path, false)
+	}
+	for _, op := range o.operands {
+		addSelector(op, true)
+	}
+
+	var unmatched []string
+	for _, sel := range selectors {
+		pathMatches, pathRecords := 0, 0
 		for id, rec := range records {
 			// A settled record describes an object that already left. Selecting it by
 			// source path would answer a question about history with an attempt to write,
 			// and the object at that path today is usually a different object. It is still
 			// counted, because the answer the user gets when nothing was selected depends on
 			// whether the journal ever heard of that path.
-			if samePathOrInside(string(rec.Src), want) {
+			if samePathOrInside(string(rec.Src), sel.resolved) {
 				pathRecords++
 				if !liveRecordState(rec.State) {
 					continue
@@ -290,6 +318,25 @@ func selectRestoreItems(records map[string]indexRecord, present map[string]bool,
 				add(id)
 			}
 		}
+		if pathMatches > 0 {
+			continue
+		}
+		// The two ways of selecting nothing get different sentences (D3-21). The value is
+		// reported as resolved rather than as typed, because that is what was compared and
+		// what the user has to be able to check against the listing.
+		line := "no entry recorded from " + quoteName(sel.resolved)
+		if pathRecords > 0 {
+			line = "every entry recorded from " + quoteName(sel.resolved) + " has already been restored"
+		} else if sel.byOperand {
+			// The old spelling of an id was the operand (FR-52 before rev.35), and it is
+			// what --list prints. Saying so costs one clause and is said only when the
+			// operand is exactly an id the journal holds, so a mistyped path keeps the
+			// plain line.
+			if _, ok := records[sel.typed]; ok {
+				line += "; to restore by id, write --restore=<id>"
+			}
+		}
+		unmatched = append(unmatched, line)
 	}
 
 	if o.all {
@@ -304,18 +351,7 @@ func selectRestoreItems(records map[string]indexRecord, present map[string]bool,
 	// would have shown them, and the first failure it reports is the first in that order.
 	sort.Slice(items, func(i, j int) bool { return string(items[i].rec.ID) < string(items[j].rec.ID) })
 	sort.Strings(unknown)
-	// A --path that selected nothing is reported, and the two ways of selecting nothing get
-	// different sentences (D3-21). The value is reported as resolved rather than as typed,
-	// because that is what was compared and what the user has to be able to check against the
-	// listing.
-	if o.value("--path") && pathMatches == 0 {
-		want := quoteName(resolveSourceFilter(o.path))
-		if pathRecords > 0 {
-			return items, unknown, "every entry recorded from " + want + " has already been restored"
-		}
-		return items, unknown, "no entry recorded from " + want
-	}
-	return items, unknown, ""
+	return items, unknown, unmatched
 }
 
 // samePathOrInside is --path's matching rule: the value names one object, or the directory a
@@ -343,16 +379,17 @@ func liveRecordState(state string) bool {
 	return state == stateStaged || state == stateTrashed || state == stateError
 }
 
-// resolveSourceFilter puts the value of --path into the form a record holds. FR-41 stores
-// the source with its directory part resolved and its last component as written, so a
-// filter compared as text would miss the object the user is asking for whenever the path
-// they typed passes through a symlink. Resolving it the way a move resolves an operand
-// (L-10) makes both sides speak the same language. A directory that cannot be opened leaves
-// the value as written: the filter then matches nothing, and "no such entry" is the honest
-// answer about a path that does not exist.
+// resolveSourceFilter puts the value of --path and of a path operand into the form a record
+// holds. FR-41 stores the source with its directory part resolved and its last component as
+// written, so a filter compared as text would miss the object the user is asking for
+// whenever the path they typed passes through a symlink. Resolving it the way a move
+// resolves an operand (L-10) makes both sides speak the same language; a bare name is
+// resolved against the working directory, which is the point of `trash --restore notes.txt`.
+// A directory that cannot be opened leaves the value as written: the filter then matches
+// nothing, and "no such entry" is the honest answer about a path that does not exist.
 func resolveSourceFilter(path string) string {
 	dir, name := splitOperand(path)
-	if dir == "." || dir == "" || name == "" {
+	if name == "" {
 		return path
 	}
 	fd, err := openatDir(atFDCWD, dir, false)
@@ -360,6 +397,21 @@ func resolveSourceFilter(path string) string {
 		return path
 	}
 	defer closeFD(fd)
+	if name == "." || name == ".." {
+		// The last component is a directory in the kernel's sense, not an object name.
+		// Opening it is what resolves it; joining it would leave `<dir>/.`, which matches
+		// nothing that lives inside `<dir>` and makes `--restore .` name the wrong thing.
+		sub, err := openatDir(fd, name, false)
+		if err != nil {
+			return path
+		}
+		defer closeFD(sub)
+		resolved, err := resolvedFDPath(sub)
+		if err != nil {
+			return path
+		}
+		return resolved
+	}
 	resolved, err := resolvedFDPath(fd)
 	if err != nil {
 		return path

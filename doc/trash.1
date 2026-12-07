@@ -43,8 +43,14 @@ for an empty one.
 .PP
 An object in the basket comes back with
 .B \-\-restore
-to the path it came from (or to \fB\-\-to=DIR\fR),
-and the basket is inspected with
+to the path it came from (or to \fB\-\-to=DIR\fR). The object is named either by
+the id that
+.B \-\-list
+prints, written \fB\-\-restore=ID\fR, or by its source path as an operand. The
+operand is resolved against the working directory, may be repeated, and may
+name a directory, whose entries come back; an id and a path operand in one
+invocation are refused.
+The basket is inspected with
 .B \-\-list
 and
 .BR \-\-fsck .
@@ -104,7 +110,7 @@ prints under the same header.
 list the trash entries of this directory
 .TP
 .BI \-\-restore [=ID]
-move an entry back to where it came from
+move an entry back to where it came from; an operand is a source path
 .TP
 .B \-\-purge
 delete entries; the only option that deletes
@@ -128,7 +134,7 @@ only entries in this state
 JSONL on stdout, no human-readable text
 .TP
 .BI \-\-path= SRC
-the entry that came from this path
+entries that came from this path or from inside it
 .TP
 .BI \-\-to= DIR
 restore into DIR, not where it came from
