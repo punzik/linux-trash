@@ -269,7 +269,7 @@ func ac15Scratch(t *testing.T) (scratch, table string) {
 	// What the measurement is taken on belongs in the log next to the numbers: a
 	// wall time without the filesystem under it is a number nobody can reuse, and
 	// `TMPDIR` is what decides it (the gate step points it at the scratch volume,
-	// which is a real disk, and `docs/docker-gate.md` §3 keeps the two columns apart).
+	// which is a real disk, and `dev/docker-gate.md` §3 keeps the two columns apart).
 	if entries, err := readMountTable("/proc/self/mountinfo"); err == nil {
 		if real, err := fsRootFor(root, entries); err == nil {
 			t.Logf("AC-15 fixture %s is on %s (%s)", root, real.fsType, real.source)

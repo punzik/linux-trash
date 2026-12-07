@@ -54,7 +54,7 @@
 #
 # usage (host): scripts/gate.sh <command> [args]
 #   build              docker build the gate image (TRASH_GATE_IMAGE to override the tag)
-#   gate               the whole gate of docs/handoff.md §4, one summary at the end
+#   gate               the whole gate of dev/handoff.md §4, one summary at the end
 #   suite              gofmt, vet, build, go test -count=1
 #   test2              go test -count=2 and -count=2 -shuffle=on
 #   race               CC=clang go test -race -count=1
@@ -901,7 +901,7 @@ _this_ac15() {
 	# default changes. What must not happen is a fixture on a tmpfs, where the journal's
 	# fsync costs microseconds and a wall time says nothing about the machine the promise
 	# is made to — /scratch is ext4 on the same disk as the host root, the same
-	# substitution docs/docker-gate.md section 2 describes for /srv/np.
+	# substitution dev/docker-gate.md section 2 describes for /srv/np.
 	local out rc
 	mkdir -p /scratch/trash-ac15
 	out=$(mktemp)
@@ -936,7 +936,7 @@ _this_crash() {
 	# AC-14 is an assertion step that happens to live on a measured machine: the test
 	# kills the program between the two phases of the journal, and the window it kills
 	# into is the journal's fsync — milliseconds on the disk-backed /srv/np, microseconds
-	# on a tmpfs. Inside the gate /srv/np is a disk (docs/docker-gate.md section 2), so a
+	# on a tmpfs. Inside the gate /srv/np is a disk (dev/docker-gate.md section 2), so a
 	# skip here is a step that did not happen and is red, the way _this_ac15 treats its
 	# skip. The fixture and its baskets are cleaned up by the test itself; hygiene, appended
 	# to the same container, confirms nothing was left at /srv/np.

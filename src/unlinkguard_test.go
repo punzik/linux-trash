@@ -396,7 +396,7 @@ func TestNoDeletionCallsOutsideAllowedFiles(t *testing.T) {
 	for key := range openFlagsAllowed {
 		if !journalOpenKeys[key] && !compactOpenKeys[key] {
 			t.Errorf("%q is excused by the open-flags allow-list but is not a reviewed open; "+
-				"a new destructive open needs its own reviewed entry here and in docs/allowlist.md", key)
+				"a new destructive open needs its own reviewed entry here and in dev/allowlist.md", key)
 		}
 	}
 	for _, set := range []map[string]bool{journalOpenKeys, compactOpenKeys} {

@@ -337,7 +337,7 @@ func TestCrossDeviceFixtureDoesNotBasketTheSharedRoot(t *testing.T) {
 	// mounted at /dev, so an answer built from a candidate is never the root of its
 	// filesystem, and the mutant that hands the candidate straight back walked through
 	// every stage of this project leaving /dev/shm/.trash behind. Found when the mutation
-	// matrix was run on an honest copy of the tree (docs/stage2.md, the 2d report).
+	// matrix was run on an honest copy of the tree (dev/stage2.md, the 2d report).
 	if base := filepath.Base(other); !strings.HasPrefix(base, "trash-crossdev-") {
 		t.Fatalf("writableDirOnOtherDevice returned %s (root %s), not a directory it created: the basket built under it outlives the test", other, otherRoot.root)
 	}

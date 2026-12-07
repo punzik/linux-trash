@@ -466,7 +466,7 @@ func trashCreateError(path string, cause error, owner int) error {
 		// an unquoted path ("trash --init /"), and the path here is a file system root,
 		// which in practice is a mount point without spaces. A root that does need
 		// quoting shows the raw bytes, so the user copies the path and quotes it
-		// themselves; recorded as a message limitation in docs/stage1.md.
+		// themselves; recorded as a message limitation in dev/stage1.md.
 		return fmt.Errorf("cannot create %s: %v (create it as root: trash --init %s)",
 			quoteName(path), cause, dirForInitHint(path))
 	}

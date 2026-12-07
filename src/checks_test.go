@@ -13,7 +13,7 @@ import (
 // Tests of the "may this operand be moved at all" checks (FR-5, FR-21..FR-24, FR-29).
 // Each check gets its own case, and the cases that can be reached at the same time get
 // a case of their own, because the order of the checks decides which message the user
-// reads (docs/stage1.md, substage 1c1).
+// reads (dev/stage1.md, substage 1c1).
 
 // newView reads the table the environment points at, which is the real one unless a
 // test replaced it.

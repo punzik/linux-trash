@@ -4,7 +4,7 @@
 # testdata/rm-baseline, one JSON file per case.
 #
 # The corpus is the ground truth for the parity tests (AC-3) and for the name
-# quoting rules (FR-10); see docs/requirements.md §13. It records what rm does,
+# quoting rules (FR-10); see dev/requirements.md §13. It records what rm does,
 # not what trash does.
 #
 # Safety: every case runs inside a throwaway directory under $TMPDIR and only

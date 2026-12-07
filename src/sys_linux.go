@@ -323,7 +323,7 @@ func fchmodFD(fd int, mode uint32) error {
 // because the first run has to create the journal. It is the one destructive open
 // in the program: O_APPEND can extend a file, O_CREAT can create one, so this call
 // site is the entry `sys_linux.go:O_APPEND|O_CREAT|O_WRONLY#1` in
-// docs/allowlist.md.
+// dev/allowlist.md.
 func openatJournal(dirFD int, name string) (int, error) {
 	const journalFlags = syscall.O_WRONLY | syscall.O_APPEND | syscall.O_CREAT | syscall.O_NOFOLLOW
 	p, err := syscall.BytePtrFromString(name)
@@ -348,7 +348,7 @@ func openatJournal(dirFD int, name string) (int, error) {
 // interrupted compaction is an error (EEXIST) rather than something to overwrite
 // silently. The caller removes a leftover deliberately (unlinkNameFD, D3-5) before
 // calling here. The key this site adds to the allow-list is
-// `sys_linux.go:O_CREAT|O_EXCL|O_WRONLY#2` (docs/allowlist.md, D3-36).
+// `sys_linux.go:O_CREAT|O_EXCL|O_WRONLY#2` (dev/allowlist.md, D3-36).
 func openatTemp(dirFD int, name string) (int, error) {
 	const tempFlags = syscall.O_WRONLY | syscall.O_CREAT | syscall.O_EXCL | syscall.O_NOFOLLOW
 	p, err := syscall.BytePtrFromString(name)

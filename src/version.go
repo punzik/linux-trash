@@ -199,7 +199,7 @@ func unimplementedNote() string {
 const (
 	helpNoteLead = "Not implemented in this build: "
 	helpNoteTail = ". These options parse and then refuse with an explicit error " +
-		"(docs/requirements.md \u00a715) rather than doing something else."
+		"(dev/requirements.md \u00a715) rather than doing something else."
 )
 
 // wrapFirst lays text out at a fixed width, where the first line has a different

@@ -66,7 +66,7 @@ func flagsTableViolations() []string {
 	// int" is one-directional: strconv.Itoa has an int at 0 and would be accepted, and
 	// the false positive it produces can only be worked around by an allow-list entry
 	// (R7-5). So the table is pinned by name here, and adding a function means changing
-	// this list and the table in one reviewed diff (docs/allowlist.md is updated by hand in
+	// this list and the table in one reviewed diff (dev/allowlist.md is updated by hand in
 	// the same diff).
 	if len(openFlagsPositions) != len(openFlagsTableNames) {
 		problems = append(problems, fmt.Sprintf(

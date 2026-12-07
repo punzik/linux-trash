@@ -5,7 +5,7 @@ document. The README keeps the purpose, the build and the usage guide; this
 file keeps the stage status, the gate, the tree layout and the measurement
 notes. The specification is [requirements.md](requirements.md), the
 deviations table is [deviations.md](deviations.md), the stage reports and the
-review log are the other files in docs/.
+review log are the other files in dev/.
 
 ## Status
 
@@ -37,7 +37,7 @@ go vet ./src
 
 The stage runs themselves — the gate, the corpus, the mutation matrix — go through
 the container, so a destructive command in a run cannot reach the developer's files
-(`AGENTS.md`, `docs/docker-gate.md`):
+(`AGENTS.md`, `dev/docker-gate.md`):
 
 ```sh
 docker build -t trash-gate:dev .
@@ -114,14 +114,14 @@ scripts/docrefs.py   checks that documents cite only code, paths and commits the
                      repository has
 testdata/rm-baseline the recorded reference behaviour (AC-3, FR-10)
 doc/trash.1         the man page, -roff; doc/trash.1.ru its Russian version
-docs/requirements.md specification
-docs/stage2.md       stage 2 breakdown, measurements, substage reports
+dev/requirements.md specification
+dev/stage2.md       stage 2 breakdown, measurements, substage reports
 work/                local clone of coreutils, used as the behaviour reference
 ```
 
 Files appear with the stage that implements them, so no empty placeholders are
 carried ahead of time. Where a plan and the code disagree, the code is what is true:
-`docs/stage2.md` describes the tree as it is and marks the rest as a plan.
+`dev/stage2.md` describes the tree as it is and marks the rest as a plan.
 
 ## Behaviour reference
 

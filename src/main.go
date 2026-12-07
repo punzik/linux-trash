@@ -5,7 +5,7 @@
 // path recorded in that directory's index.jsonl. Nothing is deleted except by
 // --purge and --fsck --compact, which later stages add.
 //
-// The specification is docs/requirements.md (Approved): requirements FR-*, NFR-*,
+// The specification is dev/requirements.md (Approved): requirements FR-*, NFR-*,
 // acceptance criteria AC-*, deviations from rm in §11. An option whose behaviour this
 // build does not have is refused with an explicit error rather than accepted and
 // ignored (FR-30, NFR-4), and --help names the ones that are not built yet.
@@ -104,7 +104,7 @@ func removeMode(o *options, stdin io.Reader, stdout, stderr io.Writer) int {
 	// is the kind of run it is there to guard — a recursive one, or one with more than
 	// three operands. Before the loop, because "no" has to leave every operand alone,
 	// and after the check for missing operands, because rm answers `missing operand` to
-	// `trash -I -r` rather than asking about an empty list (docs/stage2.md §1 п. 2).
+	// `trash -I -r` rather than asking about an empty list (dev/stage2.md §1 п. 2).
 	if o.promptOnce && (o.recursive || len(o.operands) > 3) {
 		if code, proceed := s.onceQuestion(); !proceed {
 			return code

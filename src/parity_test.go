@@ -134,8 +134,8 @@ func reportParityCorpus(t *testing.T, used map[string][]string, waiting []string
 	}
 	// The list used to be a log line on purpose: through 2b…2e it named the options the
 	// stage had not built yet, and failing on them would have made every sub-stage red
-	// for a reason the plan already knew. The stage-2 gate (docs/requirements.md §15,
-	// docs/stage2.md §3 "2f") is where that grace ends — the list is required to be
+	// for a reason the plan already knew. The stage-2 gate (dev/requirements.md §15,
+	// dev/stage2.md §3 "2f") is where that grace ends — the list is required to be
 	// empty, and a log line cannot require anything. From here on a case can join the
 	// list only by an option *losing* its implementation, which is exactly the regression
 	// this is worth failing for.

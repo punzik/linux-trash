@@ -121,8 +121,8 @@ MUTANTS = [
      "\t\treturn fmt.Sprintf(\"Try '%s %s' to remove the file %s.\",\n\t\t\tprogName, quoteShellCommand(arg), quoteName(arg))", ""),
 
 # The 2d ledger, in the order the 2d report lists it: `2d-m1` is the report's m1, and
-# so on to `2d-m24`. The report's table in docs/stage2.md keeps the same numbering, so a
-# finding in docs/reviews.md can be followed from either name. These rows exist because
+# so on to `2d-m24`. The report's table in dev/stage2.md keeps the same numbering, so a
+# finding in dev/reviews.md can be followed from either name. These rows exist because
 # 2d's own ledger was first a script under gitignored work/ — a report that cites a
 # command the repository cannot run is a claim, not evidence.
 
@@ -760,7 +760,7 @@ def fresh_tree():
 
     It used to copy `src`, `scripts`, `testdata` and `go.mod`, and that made the runner
     blind: two tests read files outside those directories — TestVersionBanner reads
-    `../LICENSE`, TestAC3RulesHaveSpecRows reads `../docs/requirements.md` — so in the
+    `../LICENSE`, TestAC3RulesHaveSpecRows reads `../dev/requirements.md` — so in the
     copy they failed whatever the mutant did, and every mutant came out KILLED. A runner
     that cannot report a survivor does not measure anything; the matrix built on it says
     more about the copy than about the tests. So: the whole tree, minus what cannot be

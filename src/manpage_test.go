@@ -1,6 +1,6 @@
 package main
 
-// The two man pages are stage-4d deliverables (docs/stage4.md, D4-6): the English
+// The two man pages are stage-4d deliverables (dev/stage4.md, D4-6): the English
 // doc/trash.1 and the Russian doc/trash.1.ru, same content, same option surface.
 // The gate image has no groff — D4-6 records the rendering as a host-side check
 // (work/render-man.sh) — so what the gate checks here is the content: the option

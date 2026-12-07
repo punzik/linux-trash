@@ -77,7 +77,7 @@ func TestAC14CrashBetweenPhasesKeepsEveryObject(t *testing.T) {
 	}
 	if basketRounds == 0 {
 		t.Logf("no round proved the renamed-but-uncommitted shape this run: the window is the " +
-			"rename→commit gap, microseconds wide; boundary recorded in docs/stage4.md")
+			"rename→commit gap, microseconds wide; boundary recorded in dev/stage4.md")
 	}
 	t.Logf("AC-14: %d of %d rounds were conclusive (%d place, %d basket), every object "+
 		"accounted in every one", conclusive, crashRounds, placeRounds, basketRounds)

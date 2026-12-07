@@ -3,19 +3,19 @@
 
 Why this is a script and not a habit: the project rule "a document may not cite code that
 does not exist" was checked by eye for nine rounds and failed twice anyway — the handoff
-cited two test names that were invented (found in the 1d review), and docs/reviews.md has
+cited two test names that were invented (found in the 1d review), and dev/reviews.md has
 cited docsync_test.go since round 9 although no commit ever contained that file (erratum at
-the end of docs/reviews.md). A rule checked by eye is checked by memory, and memory is what
+the end of dev/reviews.md). A rule checked by eye is checked by memory, and memory is what
 produced the names.
 
 Contract, in one line: a cited name either resolves to something the repository has, or it
 is reported. Nothing here is "probably fine".
 
-  documents   every `*.md` in the repository root and under docs/ (recursive). A new
+  documents   every `*.md` in the repository root and under dev/ (recursive). A new
               document is covered without editing this file: a gate list that must be
               remembered is a gate that lapses;
   names       backticked tokens shaped like a Go test (`TestXxx`), a repository path
-              (`src/…`, `scripts/…`, `docs/…`), a commit (7-12 hex), or a specification
+              (`src/…`, `scripts/…`, `dev/…`), a commit (7-12 hex), or a specification
               identifier (`FR-`, `NFR-`, `AC-`, `X-`, `D-`, `A-`, `Q-` + digits). Text
               outside backticks is not a citation and is not read;
   tests       must be declared as `func TestXxx(` in a `*.go` under `src/`. The match is
@@ -33,7 +33,7 @@ is reported. Nothing here is "probably fine".
               the rule that let a fabricated commit hash survive two rounds of review of this
               file — first through `hash` and `sum` in prose, then through `sha` inside
               `unshare`. Data is not cited in backticks;
-  spec ids    must be defined in docs/requirements.md, at a word boundary — so `AC-1` does
+  spec ids    must be defined in dev/requirements.md, at a word boundary — so `AC-1` does
               not pass because `AC-13` exists, and an identifier invented in a review report
               does not pass because that report mentions it;
   history     a test name that is not in `src/` today is a NOTE only if `func <name>(` is
@@ -112,7 +112,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 BACKTICK = re.compile(r"`([^`\n]{2,90})`")
 SHAPES = [
     ("test", re.compile(r"^Test[A-Z][A-Za-z0-9_]*$")),
-    ("path", re.compile(r"^(src|scripts|docs)/[A-Za-z0-9_.-]+(?:\.[A-Za-z0-9]+)?$")),
+    ("path", re.compile(r"^(src|scripts|dev)/[A-Za-z0-9_.-]+(?:\.[A-Za-z0-9]+)?$")),
     # A commit reference in these documents is 7-12 hex chars; longer runs of hex are content
     # hashes (the md5 of src/*.go is 32 chars), which are data, not commits.
     ("commit", re.compile(r"^[0-9a-f]{7,12}$")),
@@ -180,8 +180,8 @@ def head_tests():
 
 def documents():
     found = [os.path.join(REPO, f) for f in sorted(os.listdir(REPO)) if f.endswith(".md")]
-    docs_dir = os.path.join(REPO, "docs")
-    for dirpath, dirnames, files in os.walk(docs_dir):
+    dev_dir = os.path.join(REPO, "dev")
+    for dirpath, dirnames, files in os.walk(dev_dir):
         dirnames.sort()
         found += [os.path.join(dirpath, f) for f in sorted(files) if f.endswith(".md")]
     if not found:
@@ -238,7 +238,7 @@ def main():
         heads = head_paths()
         shas = commits()
         shallow = shallow_state()
-        spec = read(os.path.join(REPO, "docs", "requirements.md"))
+        spec = read(os.path.join(REPO, "dev", "requirements.md"))
     except CannotRun as e:
         print("docrefs: CANNOT RUN — %s" % e, file=sys.stderr)
         return 2
@@ -289,7 +289,7 @@ def main():
                         if re.search(r"(?<![A-Za-z0-9-])%s(?![0-9])" % re.escape(tok), spec):
                             verdict = "ok"
                         else:
-                            verdict = ("FAIL `%s` is not defined in docs/requirements.md"
+                            verdict = ("FAIL `%s` is not defined in dev/requirements.md"
                                        % tok)
 
                     if verdict == "ok":

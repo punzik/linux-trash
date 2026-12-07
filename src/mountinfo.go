@@ -49,7 +49,7 @@ type mountEntry struct {
 // (2026-12-07) that fallback says so: a root selection that lands on the device rule
 // because the table was unusable prints one warning line on stderr. The warning is not
 // this function's to print — it does not know whether a fallback will follow, and the
-// warning belongs to the point where the choice is made — see docs/stage4.md D4-4.
+// warning belongs to the point where the choice is made — see dev/stage4.md D4-4.
 func parseMountinfo(r io.Reader) ([]mountEntry, error) {
 	var out []mountEntry
 	sc := bufio.NewScanner(r)

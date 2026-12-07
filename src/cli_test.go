@@ -352,7 +352,7 @@ func TestPreserveRootOptionsMoveTwoFields(t *testing.T) {
 	// FR-4 and D-13. --preserve-root writes one field of rm.c (preserve_root),
 	// --preserve-root=all writes the other (x.preserve_all_root), and neither option
 	// takes the other field back. The repetitions are measured against rm 9.11, which
-	// still refuses by =all after --no-preserve-root (docs/stage2.md §3, the 2d
+	// still refuses by =all after --no-preserve-root (dev/stage2.md §3, the 2d
 	// measurements, case 9), so the pair
 	// below is not a guess about what "last one wins" would mean: it is what the last one
 	// actually leaves set.

@@ -8,7 +8,7 @@ exit codes, but instead of `unlink` it `rename`s each operand into
 is, and the exit code says so.
 
 Development documents -- the specification, the deviations table, the stage
-reports and the reviews -- are in [docs/](docs/).
+reports and the reviews -- are in [dev/](dev/).
 
 ## Quick start
 
@@ -29,7 +29,7 @@ trash --restore 261204130842-notes.txt   # back to where it came from
 `--init` creates the basket (`1777 root:root`); a move never needs it on a
 filesystem whose root the caller can write. The full option surface is `rm`'s
 plus the extensions `--help` lists; the differences are listed in the
-deviations table in docs/. A manual page (`trash(1)`, with a Russian version)
+deviations table in dev/. A manual page (`trash(1)`, with a Russian version)
 ships with the binary.
 
 ## Listing the basket
@@ -230,7 +230,7 @@ The rules worth knowing before you rely on it:
 
 The option names and the everyday exit codes are `rm`'s, so a script that
 checks `$?` keeps working in the everyday case -- but "everyday" does real
-work here: the deviations table in docs/ lists the rows that change the exit code or
+work here: the deviations table in dev/ lists the rows that change the exit code or
 whether an operand is accepted at all, and `trash` refuses abbreviated long options where
 GNU accepts them. Check it before switching a script. What changes first is the
 meaning of the operation: `trash` moves, it does not delete. Three
@@ -339,7 +339,7 @@ go build -o trash ./src      # static binary, no dependencies, CGO not required
 
 Copy the binary onto your PATH, and install the manual pages from `doc/`
 (`doc/trash.1`, and `doc/trash.1.ru` in Russian) next to it. The development
-build, the test suite and the release gate are described in docs/.
+build, the test suite and the release gate are described in dev/.
 
 ## License
 

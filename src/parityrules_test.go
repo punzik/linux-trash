@@ -387,7 +387,7 @@ func TestHarnessCopiesMatchTheProgram(t *testing.T) {
 }
 
 func TestAC3RulesHaveSpecRows(t *testing.T) {
-	doc, err := os.ReadFile("../docs/requirements.md")
+	doc, err := os.ReadFile("../dev/requirements.md")
 	if err != nil {
 		t.Fatalf("read the specification: %v", err)
 	}
@@ -462,7 +462,7 @@ func TestAC3RulesRefuseWhatTheyDoNotCover(t *testing.T) {
 // of a trailing slash after a non-directory (X-19), of the order of the checks and
 // the questions (X-20), of a question written to /dev/full (X-21) or of a
 // non-printable byte in the FR-7 hint (X-22) — the measurement behind the table in
-// docs/stage2.md §2.2.
+// dev/stage2.md §2.2.
 //
 // None of them has a rule, and each pair below is shaped like the difference its
 // row records. Every one of them has to come out unexplained. If one day a rule

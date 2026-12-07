@@ -1,6 +1,6 @@
 package main
 
-// D4-4 (docs/stage4.md): an unusable mount table changes the chosen trash root to the
+// D4-4 (dev/stage4.md): an unusable mount table changes the chosen trash root to the
 // one the device rule names, and since the decision of 2026-12-07 that fallback says so
 // — once per invocation — because a silent fallback chooses someone else's basket
 // without the user knowing. These tests pin the warning itself, its boundary (a table

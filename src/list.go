@@ -7,7 +7,7 @@ package main
 // creates nothing, and it reads the journal through readIndex, which skips malformed
 // lines the way FR-44 requires. There is no code path here that writes: no O_CREAT, no
 // rename, no unlink — and the guard of NFR-4 keeps it that way by failing the build if
-// this file ever grows one (docs/allowlist.md).
+// this file ever grows one (dev/allowlist.md).
 //
 // Two definitions the specification states in one place each and this file has to hold
 // together, because the same object can be described by a record, by a file in the

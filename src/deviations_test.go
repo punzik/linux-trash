@@ -10,7 +10,7 @@ import (
 // TestReadmeSectionElevenMatchesTheSpecification is the machine half of the 2f gate
 // line "the deviations table == section 11 of the specification". The table used to
 // live in README.md under "## Deviations from `rm`"; it moved to
-// docs/deviations.md when the README became a user document, and the test follows
+// dev/deviations.md when the README became a user document, and the test follows
 // it. The name keeps "Readme" because the stage reports and the review log cite
 // this identifier, and a citation is checked against the code.
 //
@@ -28,27 +28,27 @@ import (
 // is allowed to exist, which is exactly how an undocumented difference becomes
 // permanent.
 func TestReadmeSectionElevenMatchesTheSpecification(t *testing.T) {
-	spec := sectionRows(t, "../docs/requirements.md", "## 11.")
-	deviations := sectionRows(t, "../docs/deviations.md", "## Deviations from `rm`")
+	spec := sectionRows(t, "../dev/requirements.md", "## 11.")
+	deviations := sectionRows(t, "../dev/deviations.md", "## Deviations from `rm`")
 	if len(spec) == 0 {
 		t.Fatal("§11 of the specification has no rows")
 	}
 	if len(deviations) != len(spec) {
-		t.Errorf("docs/deviations.md lists %d deviations, §11 of the specification lists %d", len(deviations), len(spec))
+		t.Errorf("dev/deviations.md lists %d deviations, §11 of the specification lists %d", len(deviations), len(spec))
 	}
 	for i, s := range spec {
 		if i >= len(deviations) {
-			t.Errorf("%s: no row in docs/deviations.md at this position", s.id)
+			t.Errorf("%s: no row in dev/deviations.md at this position", s.id)
 			continue
 		}
 		r := deviations[i]
 		if r.id != s.id {
-			t.Errorf("row %d: docs/deviations.md has %s where §11 has %s — the two lists are out of order",
+			t.Errorf("row %d: dev/deviations.md has %s where §11 has %s — the two lists are out of order",
 				i+1, r.id, s.id)
 			continue
 		}
 		if strings.TrimSpace(r.deviation) == "" || strings.TrimSpace(r.reason) == "" {
-			t.Errorf("%s: the docs/deviations.md row is missing its description or its reason", r.id)
+			t.Errorf("%s: the dev/deviations.md row is missing its description or its reason", r.id)
 		}
 		// The identifiers are compared as whole identifiers, extracted from the two rows by
 		// the same matcher, so FR-2 in one row cannot be satisfied by FR-2d in the other.
@@ -64,7 +64,7 @@ func TestReadmeSectionElevenMatchesTheSpecification(t *testing.T) {
 			for ref := range missing {
 				names = append(names, ref)
 			}
-			t.Errorf("%s: §11 rests this row on %s, the docs/deviations.md row does not mention it",
+			t.Errorf("%s: §11 rests this row on %s, the dev/deviations.md row does not mention it",
 				r.id, strings.Join(sortedNames(names), ", "))
 		}
 	}

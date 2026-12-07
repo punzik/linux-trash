@@ -87,7 +87,7 @@ func questionsIn(stderr string) int { return strings.Count(stderr, "? ") }
 func TestOnceQuestionAskedOnceForMoreThanThreeOperands(t *testing.T) {
 	// FR-14 and AC-6: four operands, one question, one answer for all of them. The answer
 	// "y" then lets every operand through with no further `-I` question — the per-operand
-	// rules stay the ordinary ones (docs/stage2.md §3, measurement 3). The bytes are
+	// rules stay the ordinary ones (dev/stage2.md §3, measurement 3). The bytes are
 	// FR-12's, and this is the case the corpus records as once-four.
 	code, stderr, left := onceRun(t, []string{"-I"}, 4, "y\n")
 	if code != exitOK {
@@ -181,7 +181,7 @@ func TestOnceQuestionRecursionIsInTheWording(t *testing.T) {
 }
 
 func TestMissingOperandIsAnsweredBeforeTheOnceQuestion(t *testing.T) {
-	// docs/stage2.md §3 measurement 2: `trash -I -r` with no operands answers
+	// dev/stage2.md §3 measurement 2: `trash -I -r` with no operands answers
 	// `missing operand`. rm checks for operands before it asks (rm.c, lines 355-361 against
 	// 378), and asking first would print `remove 0 arguments? ` to nobody.
 	code, stderr, _ := onceRun(t, []string{"-I", "-r"}, 0, "y\n")

@@ -399,7 +399,7 @@ func openFlagKeysOf(violations []string) []string {
 	return out
 }
 
-// TestAllowlistDocMatchesTheScanner is the reconciliation docs/allowlist.md rule 5
+// TestAllowlistDocMatchesTheScanner is the reconciliation dev/allowlist.md rule 5
 // promises for stage 4: the document and the guard tables must name the same keys.
 // Every key-shaped token the document records has to be a key the guard allow-lists —
 // the format examples of the «Формат ключа» section excepted, pinned below so that a
@@ -408,7 +408,7 @@ func openFlagKeysOf(violations []string) []string {
 // (allowListIsExact says so); code without a record is what this test says so about,
 // in the direction the document lives.
 func TestAllowlistDocMatchesTheScanner(t *testing.T) {
-	doc, err := os.ReadFile("../docs/allowlist.md")
+	doc, err := os.ReadFile("../dev/allowlist.md")
 	if err != nil {
 		t.Fatalf("read the allow-list document: %v", err)
 	}

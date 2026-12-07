@@ -348,7 +348,7 @@ func (o *options) resolveMode() {
 // which is what getopt and rm's own argmatch do.
 //
 // The three fields the interactive options move are the three of rm.c (x.interactive,
-// x.ignore_missing_files, prompt_once); the table they come from is in docs/stage2.md §2.3,
+// x.ignore_missing_files, prompt_once); the table they come from is in dev/stage2.md §2.3,
 // measured option by option against rm 9.11. Last occurrence wins because this runs once
 // per occurrence (FR-3), and `-I` after `-f` sets prompt_once back — which is why `-f -I`
 // asks and `-I -f` does not.
@@ -375,7 +375,7 @@ func (o *options) apply(id string, value string, hasValue bool) error {
 		// per-object questions stay the ordinary ones, and what `-I` adds is the single
 		// question of askOnce. This is also why `-I` is not a fourth interactiveMode, and
 		// why a strict `--interactive=WHEN` cannot accept an abbreviation here without
-		// inventing a fourth mode that rm does not have per object (docs/stage2.md §2.3).
+		// inventing a fourth mode that rm does not have per object (dev/stage2.md §2.3).
 		o.interactive = interactiveDefault
 		o.promptOnce = true
 		o.ignoreMissingFiles = false
@@ -402,7 +402,7 @@ func (o *options) apply(id string, value string, hasValue bool) error {
 		// the =all policy back, and --no-preserve-root does not either. Both measured on
 		// rm 9.11: `rm --preserve-root=all --preserve-root -r <mountpoint>` and
 		// `rm --preserve-root=all --no-preserve-root -r <mountpoint>` still refuse by =all
-		// (docs/stage2.md, the 2d measurements (§6), case 9), because the two are
+		// (dev/stage2.md, the 2d measurements (§6), case 9), because the two are
 		// separate fields in rm.c
 		// (x.preserve_all_root, preserve_root) and each option writes one of them.
 		if hasValue {
