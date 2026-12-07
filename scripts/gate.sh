@@ -60,6 +60,8 @@
 #   race               CC=clang go test -race -count=1
 #   corpus             go test -run TestAC3ParityCorpus -v -count=1
 #   retry              the collision-window test alone, PASS or SKIP with its reason
+#   crash              the AC-14 SIGKILL test alone; a skip is red, because inside the
+#                      gate /srv/np is a disk and the crash window must exist there
 #   baseline           re-record into /scratch/golden, report drift, touch no golden file
 #   portbuild          scripts/portbuild.sh
 #   docrefs            scripts/docrefs.py
@@ -125,8 +127,8 @@ NP_VOL=${TRASH_GATE_NP_VOLUME:-trashgate-np}
 # The build cache is a volume of its own, shared by runs. It is the one thing here that is
 # allowed to survive a run, because it is content-addressed: a stale cache cannot change what a
 # compile produces, only how long it takes, and without it every container of a `gate` pays a
-# cold build (measured: 6.4 s for `go build -o trash ./src`, and a full `gate` starts twelve
-# containers: eleven steps in the loop plus `disk`).
+# cold build (measured: 6.4 s for `go build -o trash ./src`, and a full `gate` starts thirteen
+# containers: twelve steps in the loop plus `disk`).
 # Concurrency is not a reason to worry either — go's cache is built for concurrent use, and run
 # ids keep the *test* scratch of two runs apart regardless.
 CACHE_VOL=${TRASH_GATE_CACHE_VOLUME:-trashgate-gocache}
@@ -663,6 +665,7 @@ _inside_step() {
 		race) CC=clang go test -race -count=1 ./src/ ;;
 		corpus) _this_corpus ;;
 		retry) go test ./src/ -run TestCollisionRetryTakesTheNextSuffix -count=1 -v ;;
+		crash) _this_crash ;;
 		baseline) _this_baseline ;;
 		portbuild) bash scripts/portbuild.sh ;;
 		docrefs) python3 scripts/docrefs.py ;;
@@ -929,6 +932,44 @@ _this_ac15() {
 	return "$rc"
 }
 
+_this_crash() {
+	# AC-14 is an assertion step that happens to live on a measured machine: the test
+	# kills the program between the two phases of the journal, and the window it kills
+	# into is the journal's fsync — milliseconds on the disk-backed /srv/np, microseconds
+	# on a tmpfs. Inside the gate /srv/np is a disk (docs/docker-gate.md section 2), so a
+	# skip here is a step that did not happen and is red, the way _this_ac15 treats its
+	# skip. The fixture and its baskets are cleaned up by the test itself; hygiene, appended
+	# to the same container, confirms nothing was left at /srv/np.
+	local out rc verdict
+	out=$(mktemp)
+	if go test ./src/ -run '^TestAC14CrashBetweenPhasesKeepsEveryObject$' \
+		-count=1 -timeout 10m -v >"$out" 2>&1; then
+		rc=0
+	else
+		rc=1
+	fi
+	# The verdict line is required, not decoration (review 4a): a step whose test went
+	# silent about what it proved has nothing to report green on.
+	verdict=$(sed -n 's/^ *crash_test\.go:[0-9]*: //p' "$out" | grep '^AC-14' || true)
+	[ -n "$verdict" ] && printf '%s\n' "$verdict"
+	if grep -q '^--- SKIP' "$out"; then
+		echo "AC-14 skipped, so the crash window was not exercised:"
+		grep -A1 '^--- SKIP' "$out" | sed 's/^/  /'
+		rc=1
+	fi
+	if [ "$rc" = 0 ] && [ -z "$verdict" ]; then
+		echo "AC-14 printed no verdict line"
+		rc=1
+	fi
+	if [ "$rc" = 0 ] && ! printf '%s' "$verdict" | grep -q 'every object accounted'; then
+		echo "AC-14 reported success without reporting what it proved"
+		rc=1
+	fi
+	[ "$rc" = 0 ] || sed -n '1,40p' "$out"
+	rm -f "$out"
+	return "$rc"
+}
+
 _this_corpus() {
 	# The corpus is a parity check against the recorded behaviour of rm, and `go test -run`
 	# exits 0 when the pattern matches no test: a renamed test would leave this step printing
@@ -1128,7 +1169,7 @@ case ${1:-} in
 		status=0
 		# The matrix is deliberately not in this list: it is its own long run, and the summary
 		# says so rather than leaving it out silently. `scripts/gate.sh mutants` runs it.
-		for step in suite test2 corpus retry race baseline portbuild docrefs dupecomments nfr9 ac15; do
+		for step in suite test2 corpus retry crash race baseline portbuild docrefs dupecomments nfr9 ac15; do
 			printf '\n\033[1m==== %s ====\033[0m\n' "$step"
 			start=$(date +%s)
 			if run_step "$step"; then
@@ -1170,7 +1211,7 @@ case ${1:-} in
 		run_container "$*" run
 		;;
 	*)
-		for known in suite test2 race corpus retry baseline portbuild docrefs dupecomments nfr9 ac15 hygiene \
+		for known in suite test2 race corpus retry crash baseline portbuild docrefs dupecomments nfr9 ac15 hygiene \
 			mutants disk; do
 			if [ "${1:-}" = "$known" ]; then
 				docker_check

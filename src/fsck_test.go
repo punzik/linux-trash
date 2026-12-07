@@ -103,6 +103,32 @@ func TestAC22ReportsEveryKindOfDamage(t *testing.T) {
 	}
 }
 
+// TestFsckReportsStagedWithItsObjectPresent pins the combination the crash test's
+// basket shape produces and no fixture had (review 4a, NEW-3): a staged record whose
+// object is already in the basket — the state a SIGKILL leaves in the rename→commit
+// gap. The answer is the staged finding alone: `missing` names completed moves whose
+// object is gone, and `orphan` names objects no record knows — neither fits a record
+// that is here and an object that has a record.
+func TestFsckReportsStagedWithItsObjectPresent(t *testing.T) {
+	s := newListScratch(t)
+	stagedID := "260101000000-staged-present"
+	damagedRecord(t, s, stagedID, stateStaged, "/x/one.txt", false)
+
+	code, out, errOut := runFrom(t, s.x, "--fsck")
+	if code != exitFailure {
+		t.Fatalf("--fsck with a staged record exit = %d, want %d (stdout %q, stderr %q)",
+			code, exitFailure, out, errOut)
+	}
+	if want := "staged: " + quoteName(stagedID) + ": operation did not complete (state staged)"; !strings.Contains(out, want) {
+		t.Errorf("the report is missing %q:\n%s", want, out)
+	}
+	for _, notWant := range []string{"missing: ", "orphan: "} {
+		if strings.Contains(out, notWant) {
+			t.Errorf("the report contains %q, which a staged record with its object present must not produce:\n%s", notWant, out)
+		}
+	}
+}
+
 // TestFsckIsReadOnlyWithoutCompact is the read-only half of FR-56, checked the way
 // AC-25 checks dry-run and TestListIsReadOnly checks --list: the fingerprint of the
 // basket is the same before and after, damage and all. A check that repaired what it
