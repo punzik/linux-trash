@@ -18,7 +18,7 @@ import (
 // those are written by the move: its directory part is the *opened* directory read back
 // through /proc/self/fd (checks.go), so symbolic links are resolved by the kernel and the
 // name is appended as written. Taking `--fs` as text would put it in a different space —
-// with `--fs=/home/np/backup` and `backup` a symlink onto another filesystem, the mount
+// with `--fs=/home/user/backup` and `backup` a symlink onto another filesystem, the mount
 // table would be matched against the path the *symlink* lives on, and the listing would
 // answer about a different basket with exit 0 while the records under that path name the
 // filesystem they were moved from. So this resolves the path the way the move resolves it:

@@ -148,7 +148,7 @@ trash --restore --to=/tmp/z notes.txt
 
 ```sh
 sudo trash --init /            # /.trash с 1777 root:root, /.trash/0 с 0700
-sudo trash --init -v /srv/np   # и сказать, что создано
+sudo trash --init -v /srv/data   # и сказать, что создано
 ```
 
 Правила, которые стоит знать, прежде чем на это полагаться:

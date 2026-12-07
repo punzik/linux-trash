@@ -42,17 +42,28 @@ func workDirIn(t *testing.T, root, prefix string) string {
 	return p
 }
 
-// mountPointsUnderTest are the filesystem roots AC-8 has an opinion about: the two
-// temporary ones and the dataset root the AC names by name. Each is only used if it is
-// present and writable, and every skipped root is logged — a silently skipped root is a
-// hole in a gate.
+// mountPointsUnderTest are the filesystem roots AC-8 has an opinion about: the temporary
+// roots and the disk-backed one the gate names through TRASH_TEST_DISK_ROOT. Each is only
+// used if it is present and writable, and every skipped root is logged — a silently
+// skipped root is a hole in a gate.
 func mountPointsUnderTest(t *testing.T) []string {
 	t.Helper()
 	var out []string
-	for _, cand := range []string{"/tmp", "/dev/shm", "/srv/np"} {
-		if _, err := os.Stat(cand); err != nil {
+	for _, cand := range diskRootCandidates() {
+		dev, err := statDev(cand)
+		if err != nil {
 			t.Logf("AC-8: %s is not on this machine (%v): its case is skipped", cand, err)
 			continue
+		}
+		// The criterion is about the root of a filesystem, not about a directory that
+		// happens to be named like one: a candidate whose parent shares its device is
+		// an ordinary directory, and the basket would be built at the parent's root.
+		if cand != "/" {
+			parentDev, err := statDev(filepath.Dir(cand))
+			if err != nil || parentDev == dev {
+				t.Logf("AC-8: %s is not a filesystem root here: its case is skipped", cand)
+				continue
+			}
 		}
 		// Writability is tested by trying, which is the only check that does not
 		// depend on which access(2) semantics a given root implements.
@@ -175,30 +186,26 @@ func TestPseudoFilesystemRefusalEndToEnd(t *testing.T) {
 // sectionRootOperand names a path that is the root of a filesystem *on this machine*, or
 // skips the test.
 //
-// The candidate list starts at the dataset the criterion was written against, and the
-// predicate is the kernel's rather than the name: a filesystem root sits on a different
-// device than the directory above it. Trusting the name is what makes a machine with a
-// different mount table report a defect it does not have — on a machine where /srv/np is an
-// ordinary directory of the root filesystem, the refusal there is about a nested mount or
-// about nothing at all, and the test would be comparing that against the line AC-10 quotes.
+// The candidates are the roots the other tests already use, and the predicate is the
+// kernel's rather than the name: a filesystem root sits on a different device than the
+// directory above it. Trusting the name is what makes a machine with a different mount
+// table report a defect it does not have — where a candidate is an ordinary directory of
+// the root filesystem, the refusal there is about a nested mount or about nothing at all,
+// and the test would be comparing that against the line AC-10 quotes.
 func sectionRootOperand(t *testing.T) string {
 	t.Helper()
-	for _, cand := range []struct{ path, parent string }{
-		{"/srv/np", "/srv"}, // the dataset AC-10 was measured on
-		{"/tmp", "/"},       // a separate tmpfs is what most other machines have
-		{"/", "/"},          // always the root of its own filesystem
-	} {
-		st, err := lstatPath(cand.path)
+	for _, cand := range append(diskRootCandidates(), "/") {
+		dev, err := statDev(cand)
 		if err != nil {
 			continue
 		}
-		if cand.path != "/" {
-			parent, err := lstatPath(cand.parent)
-			if err != nil || parent.Dev == st.Dev {
+		if cand != "/" {
+			parentDev, err := statDev(filepath.Dir(cand))
+			if err != nil || parentDev == dev {
 				continue
 			}
 		}
-		return cand.path
+		return cand
 	}
 	t.Skip("no filesystem root to name as an operand on this machine")
 	return ""

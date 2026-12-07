@@ -15,10 +15,10 @@ const syntheticMountinfo = `1 0 8:1 / / rw,relatime - ext4 /dev/sda1 rw
 14 1 0:3 / /proc rw,nosuid,nodev,noexec,relatime - proc proc rw
 15 1 0:4 / /sys rw,nosuid,nodev,noexec,relatime - sysfs sysfs rw
 23 1 0:12 / /tmp rw,nosuid,nodev - tmpfs tmpfs rw
-31 1 8:1 /home/np /home/np rw,relatime - ext4 /dev/sda1 rw
-36 1 8:1 /srv/np /mnt/link-to-np rw,relatime master:2 - ext4 /dev/sda1 rw
+31 1 8:1 /home/user /home/user rw,relatime - ext4 /dev/sda1 rw
+36 1 8:1 /srv/data /mnt/link-to-np rw,relatime master:2 - ext4 /dev/sda1 rw
 41 1 0:20 / /tmp/space\040name rw,relatime - tmpfs tmpfs rw
-44 1 0:22 /inner /mnt/inner-sub rw,relatime - zfs hirel/ds rw
+44 1 0:22 /inner /mnt/inner-sub rw,relatime - zfs tank/ds rw
 47 1 8:2 / /boot rw,relatime - vfat /dev/sda2 rw,fmask=0022
 51 1 0:31 / /sys/fs/cgroup rw,nosuid,nodev,noexec,relatime - cgroup2 cgroup2 rw
 `
@@ -100,15 +100,15 @@ func TestFSRootForLongestPrefix(t *testing.T) {
 		path, want string
 	}{
 		{"/", "/"},
-		{"/home/np/report.pdf", "/home/np"},
-		{"/home/np/projects/personal/linux-trash/src/main.go", "/home/np"},
+		{"/home/user/report.pdf", "/home/user"},
+		{"/home/user/projects/linux-trash/src/main.go", "/home/user"},
 		{"/tmp/x", "/tmp"},
 		{"/tmp/space name/f", "/tmp/space name"},
 		{"/tmp/space names/f", "/tmp"}, // not a component match
 		{"/proc/self/mem", "/proc"},
 		{"/mnt/link-to-np/x", "/mnt/link-to-np"},
 		{"/mnt/other/x", "/"},
-		{"/srv/np/x", "/"}, // the bind mount is at /mnt/link-to-np, not here
+		{"/srv/data/x", "/"}, // the bind mount is at /mnt/link-to-np, not here
 		{"/boot/efi/file", "/boot"},
 		{"/sys/fs/cgroup/foo", "/sys/fs/cgroup"},
 	} {

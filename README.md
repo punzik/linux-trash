@@ -139,7 +139,7 @@ The rules worth knowing before you rely on it:
 
 ```sh
 sudo trash --init /            # /.trash at 1777 root:root, /.trash/0 at 0700
-sudo trash --init -v /srv/np   # and say what was created
+sudo trash --init -v /srv/data   # and say what was created
 ```
 
 The rules worth knowing before you rely on it:

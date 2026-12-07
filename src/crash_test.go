@@ -12,7 +12,8 @@ package main
 // ones whose `--restore=<id>` returns the file, the interrupted one that `--fsck`
 // classifies as `staged` while `--restore` refuses it (D3-1).
 //
-// The fixture stands on a disk-backed root (/srv/np): the window is the journal's
+// The fixture stands on a disk-backed root (TRASH_TEST_DISK_ROOT when the caller names
+// one, otherwise the first candidate whose journal flush is slow enough): the window is the journal's
 // fsync â milliseconds on a disk, microseconds on a tmpfs â and a kill after the
 // commit proves nothing; slowSyncDir says so and skips on a fast root, and a round
 // whose window was never observed is not counted. Two crash shapes exist (review 4a):

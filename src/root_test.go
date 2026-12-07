@@ -10,7 +10,7 @@ import (
 
 // The tests of FR-4: the '/' failsafe, --preserve-root=all, and the boundary with FR-23
 // that X-26 records. Two of them name real paths of the machine ('/' and a mount point).
-// They are read-only in the way the tests of 1c1 naming /proc and /srv/np are read-only,
+// They are read-only in the way the tests of 1c1 naming /proc and a filesystem root are read-only,
 // with one guarantee that does not depend on the check under test: an operand that is a
 // filesystem root is refused by FR-23 before a basket is opened and before any rename, so
 // a broken failsafe or a broken =all check cannot write anywhere near those paths — it can

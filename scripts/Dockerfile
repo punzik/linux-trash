@@ -87,8 +87,8 @@ RUN rmdir /boot
 # wrong kind. A volume mounted at /scratch makes the scratch a filesystem root the way the
 # host's /tmp is one. It is also an ordinary filesystem, not a tmpfs: the corpus refuses to
 # run on a pseudo one (FR-22).
-RUN mkdir -p /work /scratch /srv/np /home/gate/.cache/go-build \
-	&& chown -R gate:gate /work /scratch /srv/np /home/gate/.cache
+RUN mkdir -p /work /scratch /srv/data /home/gate/.cache/go-build \
+	&& chown -R gate:gate /work /scratch /srv/data /home/gate/.cache
 ENV TMPDIR=/scratch
 
 WORKDIR /work

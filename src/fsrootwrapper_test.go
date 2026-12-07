@@ -29,15 +29,15 @@ func writeMountTable(t *testing.T, body string) string {
 // is not the longest shows up in the result.
 const sampleTable = "1 0 8:1 / / rw,relatime - ext4 /dev/sda1 rw\n" +
 	"2 1 8:2 / /home rw,relatime - xfs /dev/sda2 rw\n" +
-	"3 2 8:3 / /home/np/data rw,relatime - btrfs /dev/sda3 rw\n"
+	"3 2 8:3 / /home/user/data rw,relatime - btrfs /dev/sda3 rw\n"
 
 func TestFSRootOfUsesTheMountTable(t *testing.T) {
 	writeMountTable(t, sampleTable)
-	got, err := fsRootOf("/home/np/data/project/x")
+	got, err := fsRootOf("/home/user/data/project/x")
 	if err != nil {
 		t.Fatalf("fsRootOf: %v", err)
 	}
-	if got.root != "/home/np/data" {
+	if got.root != "/home/user/data" {
 		t.Errorf("root = %q, want the longest covering mount point", got.root)
 	}
 	if got.source != rootFromMountinfo {
@@ -153,11 +153,11 @@ func TestFSRootOfFallbackStartsFromAFileOperand(t *testing.T) {
 }
 
 func TestFSRootOfRefusesANonCanonicalPath(t *testing.T) {
-	// The table claims everything lives under /home/np/data: if the path were
+	// The table claims everything lives under /home/user/data: if the path were
 	// checked after the table were read, a non-canonical path would still get an
 	// answer built from text comparison (FR-20, R4-6).
 	writeMountTable(t, sampleTable)
-	for _, path := range []string{"relative/x", "/home/../home/np/x", "/home//np/x", "/home/./np/x"} {
+	for _, path := range []string{"relative/x", "/home/../home/user/x", "/home//user/x", "/home/./user/x"} {
 		got, err := fsRootOf(path)
 		if err == nil {
 			t.Errorf("fsRootOf(%q) = %+v, want a refusal", path, got)

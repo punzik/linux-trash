@@ -17,7 +17,7 @@
 #     else the container writes to is a volume or a tmpfs that belongs to docker. No argument
 #     adds a mount, and the two named volumes are mounted with `--mount type=volume` so that a
 #     value that happens to look like a path is rejected by docker instead of silently becoming
-#     a read-write bind of it — without that, TRASH_GATE_NP_VOLUME=/home/np would have been the
+#     a read-write bind of it — without that, TRASH_GATE_DATA_VOLUME=/home/user would have been the
 #     second accident, since the container's uid 1000 is the host user's uid.
 #   * Scratch and the dataset root are volumes **of one run**: their names carry the run id, and
 #     both are removed when the run ends. They used to be two fixed volumes shared by every run,
@@ -61,7 +61,7 @@
 #   corpus             go test -run TestAC3ParityCorpus -v -count=1
 #   retry              the collision-window test alone, PASS or SKIP with its reason
 #   crash              the AC-14 SIGKILL test alone; a skip is red, because inside the
-#                      gate /srv/np is a disk and the crash window must exist there
+#                      gate /srv/data is a disk and the crash window must exist there
 #   baseline           re-record into /scratch/golden, report drift, touch no golden file
 #   portbuild          scripts/portbuild.sh
 #   docrefs            scripts/docrefs.py
@@ -80,7 +80,7 @@
 # stdout to a file is no longer how a log is obtained — the file gate.sh names is the one to
 # cite in a report, and `docker logs -f <container>` is how to watch a run in another terminal.
 #
-# Environment: TRASH_GATE_IMAGE (image tag), TRASH_GATE_SCRATCH_VOLUME, TRASH_GATE_NP_VOLUME
+# Environment: TRASH_GATE_IMAGE (image tag), TRASH_GATE_SCRATCH_VOLUME, TRASH_GATE_DATA_VOLUME
 # and TRASH_GATE_CACHE_VOLUME — the last three take docker *volume names*, not paths (validated
 # below) — and TRASH_GATE_LOG_DIR, where the daemon's copy of a run's output is saved (`none` or
 # `off` to keep no file at all).
@@ -111,18 +111,18 @@ fi
 # there — and with the operand inside the overlay the root of that filesystem is /, so such a
 # test asks permission to write at / and fails for a reason that has nothing to do with the
 # code. Mounting /dev/shm as a real tmpfs is exactly why that case passed while /tmp and
-# /srv/np failed. A volume is also an ordinary filesystem, which is what the corpus requires
+# /srv/data failed. A volume is also an ordinary filesystem, which is what the corpus requires
 # (FR-22), where a tmpfs at /scratch would not be.
 #
 #   /tmp      a tmpfs, because /tmp is a tmpfs on a developer machine: the same mountinfo
 #             answer, the same filesystem root
 #   /scratch  TMPDIR, an ordinary filesystem on a real disk
-#   /srv/np   the root the AC names. As a volume it is disk-backed, and the collision window
+#   /srv/data   the root the AC names. As a volume it is disk-backed, and the collision window
 #             of AC-18 needs that: measured here, about 5 ms per fsync against about a
 #             microsecond on tmpfs. The retry branch is observed rather than skipped, and M12
 #             has something to be caught by.
 SCRATCH_VOL=${TRASH_GATE_SCRATCH_VOLUME:-trashgate-scratch}
-NP_VOL=${TRASH_GATE_NP_VOLUME:-trashgate-np}
+DATA_VOL=${TRASH_GATE_DATA_VOLUME:-trashgate-data}
 
 # The build cache is a volume of its own, shared by runs. It is the one thing here that is
 # allowed to survive a run, because it is content-addressed: a stale cache cannot change what a
@@ -139,7 +139,7 @@ CACHE_VOL=${TRASH_GATE_CACHE_VOLUME:-trashgate-gocache}
 # belonged to the other one.
 run_id=$(date +%Y%m%dT%H%M%S)-$$-$RANDOM
 run_scratch=${SCRATCH_VOL}-${run_id}
-run_np=${NP_VOL}-${run_id}
+run_data=${DATA_VOL}-${run_id}
 # `<uid>:<starttime>` of this process, recorded on every object the run creates so that a later
 # run can tell "that pid is somebody else now" from "that pid is still the owner". Filled in by
 # docker_check, where the functions it needs are already defined. Empty means no identity, and an
@@ -371,7 +371,7 @@ gate_reap_orphans() {
 	while IFS= read -r vol; do
 		[ -n "$vol" ] || continue
 		[ "$vol" = "$run_scratch" ] && continue
-		[ "$vol" = "$run_np" ] && continue
+		[ "$vol" = "$run_data" ] && continue
 		run_id=$(docker volume inspect --format "{{ index .Labels \"$GATE_LABEL\" }}" "$vol" 2>/dev/null)
 		owner=$(docker volume inspect --format "{{ index .Labels \"$GATE_OWNER\" }}" "$vol" 2>/dev/null)
 		state=0
@@ -441,14 +441,14 @@ docker_check() {
 		exit 1
 	fi
 	check_volume_name "$SCRATCH_VOL" TRASH_GATE_SCRATCH_VOLUME
-	check_volume_name "$NP_VOL" TRASH_GATE_NP_VOLUME
+	check_volume_name "$DATA_VOL" TRASH_GATE_DATA_VOLUME
 	check_volume_name "$CACHE_VOL" TRASH_GATE_CACHE_VOLUME
 	# First reclaim what earlier runs left, then create this one's volumes: the reaper judges
 	# volumes by "no container references this", and a volume of this run that exists before its
 	# container does would match that description perfectly.
 	gate_reap_orphans
 	ensure_volume "$run_scratch" "$run_id"
-	ensure_volume "$run_np" "$run_id"
+	ensure_volume "$run_data" "$run_id"
 	# The cache is the one volume without a run label: it is meant to outlive runs, and an object
 	# without the label is invisible to the reaper by construction.
 	ensure_volume "$CACHE_VOL"
@@ -527,7 +527,7 @@ gate_cleanup() {
 		gate_container=
 	fi
 	if [ -n "$gate_volumes" ] && [ -z "$gate_keep_container" ]; then
-		docker volume rm "$run_scratch" "$run_np" >/dev/null 2>&1
+		docker volume rm "$run_scratch" "$run_data" >/dev/null 2>&1
 		gate_volumes=
 	fi
 	return $rc
@@ -571,7 +571,8 @@ run_container() {
 			-v "$repo":/src:ro \
 			--tmpfs /tmp \
 			--mount "type=volume,src=$run_scratch,dst=/scratch" \
-			--mount "type=volume,src=$run_np,dst=/srv/np" \
+			--mount "type=volume,src=$run_data,dst=/srv/data" \
+			-e TRASH_TEST_DISK_ROOT=/srv/data \
 			--mount "type=volume,src=$CACHE_VOL,dst=/home/gate/.cache/go-build" \
 			"$IMAGE" bash -c "$COPY
 exec /bin/bash"
@@ -584,7 +585,8 @@ exec /bin/bash"
 		-v "$repo":/src:ro \
 		--tmpfs /tmp \
 		--mount "type=volume,src=$run_scratch,dst=/scratch" \
-		--mount "type=volume,src=$run_np,dst=/srv/np" \
+		--mount "type=volume,src=$run_data,dst=/srv/data" \
+		-e TRASH_TEST_DISK_ROOT=/srv/data \
 		--mount "type=volume,src=$CACHE_VOL,dst=/home/gate/.cache/go-build" \
 		-e GATE_BODY="$body" \
 		"$IMAGE" bash -o errexit -o pipefail -c \
@@ -616,7 +618,7 @@ $INNER" >/dev/null || { gate_container=; return 1; }
 			gate_keep_container=1
 			echo "gate: the container and its scratch are left for inspection:" >&2
 			echo "gate:   docker logs $gate_container" >&2
-			echo "gate:   docker rm -f $gate_container && docker volume rm $run_scratch $run_np" >&2
+			echo "gate:   docker rm -f $gate_container && docker volume rm $run_scratch $run_data" >&2
 			rc=1
 			return "$rc"
 		fi
@@ -865,7 +867,7 @@ _this_hygiene() {
 		{
 			find /scratch -mindepth 1 -maxdepth 4 \
 				\( -name 'trash-ac*' -o -name 'gate-fsync-probe' -o -name '.trash' \) 2>"$error"
-			for d in / /tmp /dev/shm /srv/np /var/tmp /work; do
+			for d in / /tmp /dev/shm /srv/data /var/tmp /work; do
 				[ -r "$d" ] || {
 					printf 'cannot read %s\n' "$d" >>"$error"
 					continue
@@ -885,7 +887,7 @@ _this_hygiene() {
 		printf 'left behind at a root of this container:\n%s\n' "$found" >&2
 		return 1
 	fi
-	echo "nothing left at /scratch, /, /tmp, /dev/shm, /srv/np, /var/tmp, /work"
+	echo "nothing left at /scratch, /, /tmp, /dev/shm, /srv/data, /var/tmp, /work"
 }
 
 _this_ac15() {
@@ -901,7 +903,7 @@ _this_ac15() {
 	# default changes. What must not happen is a fixture on a tmpfs, where the journal's
 	# fsync costs microseconds and a wall time says nothing about the machine the promise
 	# is made to — /scratch is ext4 on the same disk as the host root, the same
-	# substitution dev/docker-gate.md section 2 describes for /srv/np.
+	# substitution dev/docker-gate.md section 2 describes for /srv/data.
 	local out rc
 	mkdir -p /scratch/trash-ac15
 	out=$(mktemp)
@@ -935,11 +937,11 @@ _this_ac15() {
 _this_crash() {
 	# AC-14 is an assertion step that happens to live on a measured machine: the test
 	# kills the program between the two phases of the journal, and the window it kills
-	# into is the journal's fsync — milliseconds on the disk-backed /srv/np, microseconds
-	# on a tmpfs. Inside the gate /srv/np is a disk (dev/docker-gate.md section 2), so a
+	# into is the journal's fsync — milliseconds on the disk-backed /srv/data, microseconds
+	# on a tmpfs. Inside the gate /srv/data is a disk (dev/docker-gate.md section 2), so a
 	# skip here is a step that did not happen and is red, the way _this_ac15 treats its
 	# skip. The fixture and its baskets are cleaned up by the test itself; hygiene, appended
-	# to the same container, confirms nothing was left at /srv/np.
+	# to the same container, confirms nothing was left at /srv/data.
 	local out rc verdict
 	out=$(mktemp)
 	if go test ./src/ -run '^TestAC14CrashBetweenPhasesKeepsEveryObject$' \
@@ -998,7 +1000,7 @@ _this_corpus() {
 }
 
 _this_disk() {
-	python3 - "${1:-/srv/np}" <<'PY' || exit 1
+	python3 - "${1:-/srv/data}" <<'PY' || exit 1
 import os, shutil, subprocess, sys, time
 root = sys.argv[1]
 if not os.path.isdir(root):
@@ -1053,7 +1055,7 @@ try:
         shutil.rmtree(wd, ignore_errors=True)
         shutil.rmtree(basket, ignore_errors=True)
 finally:
-    # The probe directory is the subject's own dirt: leaving it in /srv/np would be the sort
+    # The probe directory is the subject's own dirt: leaving it in /srv/data would be the sort
     # of residue the hygiene line exists to catch.
     shutil.rmtree(d, ignore_errors=True)
 samples.sort()

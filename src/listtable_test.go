@@ -256,7 +256,7 @@ func TestDirPartOfForms(t *testing.T) {
 		src  string
 		want string
 	}{
-		{"/srv/np/x/one.txt", "/srv/np/x"},
+		{"/srv/data/x/one.txt", "/srv/data/x"},
 		{"/one.txt", "/"},
 		{"one.txt", ""},
 		{"", ""},

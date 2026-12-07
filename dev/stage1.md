@@ -995,7 +995,7 @@ Gate после раунда 4 и правок по его minors: `gofmt -l src
 | «ФС не понимает флаги» — `EINVAL`; `EOPNOTSUPP` в списке ошибок `renameat2(2)` отсутствует | `man renameat2(2)`, Errors: EINVAL — «the filesystem does not support one of the flags in flags» |
 | Встроенные ФС, отказывающие по флагам, возвращают `EINVAL`: `9p`, `nfs`, `orangefs`, `ocfs2`, `ecryptfs`, `vboxsf`, `fuse`, а также `ceph`, `coda`, `kernfs` | `fs/9p/vfs_inode.c:871`, `fs/nfs/dir.c:2725`, `fs/orangefs/namei.c:379`, `fs/ocfs2/namei.c:1234`, `fs/ecryptfs/inode.c:597`, `fs/vboxsf/dir.c:399`, `fs/fuse/dir.c:1117-1122`, `fs/ceph/dir.c:1485`, `fs/coda/dir.c:308`, `fs/kernfs/dir.c:1305` (все — 6.18.42; отказ — «любые флаги», у `fuse` — «любые, кроме `NOREPLACE`/`EXCHANGE`/`WHITEOUT`». `overlayfs` флаг принимает: `fs/overlayfs/dir.c:1130-1134` — живая ветка на overlay не открывается). Первые семь строк сверены по дереву 6.18.42 в `/tmp` несколькими раундами ревью; `ceph`/`coda`/`kernfs` взяты из вывода ревьюера раунда 2 (он сверял их сам), локальное дерево ядра сгорело вместе с `/tmp` — при перепроверке распаковывать 6.18.42 заново (`handoff` §6) |
 | Отказа по флагам rename с `EOPNOTSUPP` в дереве нет | `grep -rn EOPNOTSUPP fs/` по 6.18.42 |
-| На этой машине ни одна записываемая ФС флаг не отказывает: свободное имя двигается, занятая цель → `EEXIST` | прогон `renameat2(RENAME_NOREPLACE)` по `/tmp`, `/srv/np`, `/opt`, `/dev/shm`, `/srv/rest`, `/run/user/1000` |
+| На этой машине ни одна записываемая ФС флаг не отказывает: свободное имя двигается, занятая цель → `EEXIST` | прогон `renameat2(RENAME_NOREPLACE)` по `/tmp`, `/srv/data`, `/opt`, `/dev/shm`, `/var/tmp`, `/run/user/1000` |
 
 Значит, у fallback не осталось достижимого срабатывания: FR-32 rev.15 требовал «при
 `EOPNOTSUPP` — fallback с правами FR-31», то есть единственный в программе путь,
@@ -1258,7 +1258,7 @@ M12 — это дверь `EEXIST`: цикл обязан пойти на сле
 Сквозь `run()`, на реальных ФС этой машины. Корзина — только через `testBasketOverride`
 (`TRASH_DIRNAME` с PID), чтобы не трогать существующие `.trash`: AC-8 проверяет **выбор
 корня**, а не имя каталога, поэтому подмена имени ему не мешает. Корни: `/tmp` (tmpfs),
-`/dev/shm` (tmpfs, другой раздел), `/srv/np` (ZFS `hirel/np`) — последний только если
+`/dev/shm` (tmpfs, другой раздел), `/srv/data` (ZFS-датасет) — последний только если
 разрешён пользователем. Ожидаемый корень сверяется с `df --output=target`, как велит AC-8.
 AC-13: фиксированные часы (`trashTime`) + два/три одноимённых операнда → `-1`, `-2`;
 300-байтовое имя → ≤ 245 на реальной целевой ФС.
@@ -1350,7 +1350,7 @@ not-implemented-режим и успешный ход (подсказки нет
 корня. Ожидаемый корень сверяется с `df --output=target`, как требует AC-8, а не с нашей
 таблицей монтирований.
 
-- `TestMoveLandsInTheBasketOfTheFilesystemRoot` — AC-8: `/tmp`, `/dev/shm`, `/srv/np`;
+- `TestMoveLandsInTheBasketOfTheFilesystemRoot` — AC-8: `/tmp`, `/dev/shm`, `/srv/data`;
   объект попадает в `<mountpoint>/.trash/<uid>/`, имя — `<stamp>-<base>`.
 - `TestPseudoFilesystemRefusalEndToEnd` — AC-9: `/proc/self/environ`, `/sys/kernel/notes`
   сквозь `run()`: exit 1, текст FR-22, объект цел.
@@ -1361,7 +1361,7 @@ not-implemented-режим и успешный ход (подсказки нет
   не отвечает `EEXIST`. Отсюда — 1d4.
 - `TestLongNameFitsTheTargetFilesystem` — AC-13: имя из 300 байт на реальной целевой ФС.
 
-После прогона `/tmp`, `/dev/shm`, `/srv/np` пустые (счётчик по `trash-ac1*` — 0).
+После прогона `/tmp`, `/dev/shm`, `/srv/data` пустые (счётчик по `trash-ac1*` — 0).
 
 ### 1d3 — AC-11 на настоящем монтировании
 
@@ -1400,7 +1400,7 @@ stdin, чтобы планировщик не размазал их по вре�
 
 **Поправка к плану 1d4.** План обещал «детерминированно, без шанса на flaky». Это не так:
 свидетель должен успеть между `staged` и `rename`, а разделены они `fsync`\'ом журнала. На
-tmpfs этот `fsync` — ~1 мкс (замер), и успеть физически нельзя; на ZFS `hirel/np` — 8.3 мс.
+tmpfs этот `fsync` — ~1 мкс (замер), и успеть физически нельзя; на ZFS — 8.3 мс.
 Поэтому `slowSyncDir` **измеряет** `fsync` выбранного корня: если меньше 200 мкс, тест
 сообщает, что на этой машине ветку нельзя наблюдать, а не делает вид, что проверил. При
 8.3 мс refusal случается в нулевом раунде из пятнадцати возможных; инварианты проверяются
@@ -1466,7 +1466,7 @@ bash scripts/baseline.sh            — 118 кейсов, 0 skipped, golden-ко
 bash scripts/portbuild.sh           — amd64 ok, arm64 ok, riscv64 ok, static ok
 python3 scripts/mutants.py          — 22 из 22 убито (M23 снят по D-26), выживших нет, битых нет;
                                       хеш src/*.go до и после прогона: 980ac00c77cbef595f7bdac805efef88
-shared roots                        — /tmp, /dev/shm, /srv/np, /var/tmp: trash-ac* = 0 **и** .trash = 0
+shared roots                        — /tmp, /dev/shm, /srv/data, /var/tmp: trash-ac* = 0 **и** .trash = 0
                                       (второй счётчик — чтобы не пропустить корзину с боевым именем:
                                       тесты делают её только через TRASH_DIRNAME, но spot-check
                                       собранным бинарём создаёт настоящую)

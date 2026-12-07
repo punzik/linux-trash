@@ -255,44 +255,60 @@ func TestCollisionRetryTakesTheNextSuffix(t *testing.T) {
 // two are separated by the fsync of the journal, which on a real disk is milliseconds and
 // on tmpfs is about a microsecond — on tmpfs the witness simply cannot arrive in time and
 // the test would report that the retry never happened, which is a statement about the
-// machine's clock rather than about the code. So the test measures the machine and says so
-// instead of pretending to have proved something.
+// machine's clock rather than about the code. So the test measures the candidates and says
+// so instead of pretending to have proved something.
 func slowSyncDir(t *testing.T) (string, time.Duration) {
 	t.Helper()
-	root := "/srv/np"
-	if _, err := os.Stat(root); err != nil {
-		t.Skipf("%s is not available: the collision window is the journal flush, which needs a disk-backed filesystem", root)
+	for _, root := range diskRootCandidates() {
+		if st, err := os.Stat(root); err != nil || !st.IsDir() {
+			t.Logf("collision window: %s is not a directory (%v): skipped", root, err)
+			continue
+		}
+		dir, err := os.MkdirTemp(root, "trash-ac18door")
+		if err != nil {
+			t.Logf("collision window: cannot create a scratch directory under %s: %v", root, err)
+			continue
+		}
+		median, err := journalFlushWidth(dir)
+		if err != nil {
+			os.RemoveAll(dir)
+			t.Fatalf("probe under %s: %v", root, err)
+		}
+		if median < 200*time.Microsecond {
+			os.RemoveAll(dir)
+			t.Logf("collision window: %s flushes a journal write in %s, too fast to slip the witness in", root, median)
+			continue
+		}
+		t.Cleanup(func() { os.RemoveAll(dir) })
+		return dir, median
 	}
-	dir, err := os.MkdirTemp(root, "trash-ac18door")
-	if err != nil {
-		t.Skipf("cannot create a scratch directory under %s: %v", root, err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	t.Skipf("no disk-backed filesystem root among %v: the collision window is the journal flush, which needs a disk", diskRootCandidates())
+	return "", 0
+}
 
+// journalFlushWidth measures how long an fsync of one writable file takes in dir.
+func journalFlushWidth(dir string) (time.Duration, error) {
 	probe := filepath.Join(dir, "fsync-probe")
 	fd, err := os.OpenFile(probe, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
-		t.Fatalf("probe file: %v", err)
+		return 0, err
 	}
+	defer fd.Close()
+	defer os.Remove(probe)
+
 	var samples []time.Duration
 	for i := 0; i < 5; i++ {
 		if _, err := fd.Write([]byte("probe")); err != nil {
-			t.Fatalf("probe write: %v", err)
+			return 0, err
 		}
 		start := time.Now()
 		if err := fd.Sync(); err != nil {
-			t.Fatalf("probe sync: %v", err)
+			return 0, err
 		}
 		samples = append(samples, time.Since(start))
 	}
-	fd.Close()
-	os.Remove(probe)
 	sort.Slice(samples, func(i, j int) bool { return samples[i] < samples[j] })
-	median := samples[len(samples)/2]
-	if median < 200*time.Microsecond {
-		t.Skipf("%s flushes a journal write in %s: nothing can be slipped between the staged record and the rename, so the collision branch cannot be observed here", dir, median)
-	}
-	return dir, median
+	return samples[len(samples)/2], nil
 }
 
 // ac18ChildEnv marks a process as an AC-18 child and carries the operand it must move.
