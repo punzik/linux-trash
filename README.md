@@ -10,12 +10,14 @@ is, and the exit code says so.
 Development documents -- the specification, the deviations table, the stage
 reports and the reviews -- are in [dev/](dev/).
 
+A Russian version of this file is [README.ru.md](README.ru.md).
+
 ## Quick start
 
 The basket appears on the first move, at the root of the operand's filesystem
 -- provided that root is writable by the caller. On a stock system `/` is
 root-owned, so the first move is refused with the message
-`cannot create '/.trash': Permission denied (create it as root: trash --init /)`;
+`cannot create '/.trash': permission denied (create it as root: trash --init /)`;
 run `sudo trash --init /` once, or work on a mount the caller can write.
 
 ```sh
