@@ -52,7 +52,7 @@ and
 The options below are the
 .B rm
 surface this program keeps; everything else is an extension, listed in the
-next section. Long options are not abbreviated (X-25 in the README).
+next section. Long options are not abbreviated.
 .TP
 .BR \-f ", " \-\-force
 ignore nonexistent files and arguments, never prompt
@@ -98,7 +98,7 @@ These options are not part of
 .B rm
 rejects them as unrecognized options. The list is the one
 .B \-\-help
-prints under the same header (FR-2d).
+prints under the same header.
 .TP
 .B \-\-list
 list the trash entries of this directory
@@ -163,7 +163,7 @@ everything asked for was done
 interrupted: SIGINT or SIGTERM ends the run with 130 \[em] the rename in flight
 completes, because it is atomic, the rest of the operands are not processed
 and the earlier moves are kept; a signal during a question leaves the object
-not moved (FR-37); the shell sees the same 130 it sees when
+not moved; the shell sees the same 130 it sees when
 .B rm
 dies on a signal
 .SH ENVIRONMENT
@@ -174,25 +174,22 @@ and
 .BR TRASH_FORCE_UID ;
 .B TRASH_MOUNTINFO
 that cannot be read is not an error: the run falls back to the device rule
-and warns once (D4-4, below). All three are test hooks, not features: they
+and warns once (see below). All three are test hooks, not features: they
 exist so that tests can exercise the per-filesystem layout without changing
 the process identity or the machine.
 .TP
 .B TRASH_MOUNTINFO
 read the mount table from this file instead of
 .IR /proc/self/mountinfo
-(FR-20, FR-29)
 .TP
 .B TRASH_DIRNAME
 the per-filesystem trash directory name; default
 .IR .trash
-(FR-25)
 .TP
 .B TRASH_FORCE_UID
 use the subdirectory of this uid instead of the caller's; the directory is
 still created by and owned by the real uid, and the ownership checks still
 compare against the real uid, so this cannot reach another user's basket
-(FR-25, FR-26)
 .SH DIAGNOSTICS
 Messages go to stderr with the
 .IR trash:
@@ -202,7 +199,7 @@ warnings are worth knowing by their text:
 .B trash: warning: mount table unreadable, falling back to device rules
 the mount table could not be read (or holds nothing), so the filesystem
 root was chosen by the device rule instead; the object still goes to a
-basket the device rule names, and the run says so once (D4-4). A table that
+basket the device rule names, and the run says so once. A table that
 was read but does not cover the path is not this case: the device rule is
 the next witness there, not a substitute for a broken table.
 .B rm
@@ -212,14 +209,9 @@ has no analogue of this warning \[em] it silently uses the real table.
 the filesystem's on-disk format has no sticky bit, so
 .IR .trash
 under it cannot be made world-writable-with-restriction; the warning is
-printed once per filesystem the run touches (vfat, exfat; FR-25, section 8 of
-the specification).
+printed once per filesystem the run touches (vfat, exfat).
 .SH "DIFFERENCES FROM rm"
-The full list, row by row with the reason for each, is the table in
-README.md, which mirrors section 11 of
-.IR docs/requirements.md
-(X-1 through X-26) and is checked against the specification by a
-test. The headline differences:
+The main differences:
 .IP \[bu] 2
 The operation is a rename into the basket, not an unlink: messages say
 .I cannot move
@@ -228,52 +220,53 @@ where
 says
 .IR "cannot " "remove."
 The whole tree moves with one
-.BR rename (2)
-(NFR-2), which is why a subtree containing a mount point is refused (X-4),
+.BR rename (2),
+which is why a subtree containing a mount point is refused,
 why
 .B \-\-one\-file\-system
-refuses an operand as a whole where GNU warns and skips partially (X-3),
-and why a directory without write permission is moved where
+refuses an operand as a whole where GNU warns and skips partially,
+and why a directory without write permission is refused where
 .B rm
-removes it (X-18).
+removes it.
 .IP \[bu] 2
 .B \-\-no\-preserve\-root
-is accepted and has no effect: \[aq]/\[aq] is never moved (X-5), and the
-failsafe of FR-4 covers every filesystem root, not only
-\fI/\fR (X-26).
+is accepted and has no effect: \[aq]/\[aq] is never moved, and the
+failsafe covers every filesystem root, not only
+\fI/\fR.
 .IP \[bu] 2
 A filesystem that rejects
 .BR RENAME_NOREPLACE
 is refused with the kernel's answer and
 .B \-f
-does not hide it (X-13): the alternative would be the one data-loss race
+does not hide it: the alternative would be the one data-loss race
 window the program is built to avoid.
 .IP \[bu] 2
 Names are quoted with C-locale semantics: bytes above 0x7F are printed as
 .I \eNNN,
-so output is stable for scripts whatever the locale (X-9, NFR-8).
+so output is stable for scripts whatever the locale.
 .IP \[bu] 2
 The mount-table fallback warns where
 .B rm
-would be silent (D4-4, above).
+would be silent.
 .SH LIMITATIONS
 .IP \[bu] 2
 A basket on
 .I tmpfs
 lives as long as the mount does:
 .I tmpfs
-is an ordinary filesystem (A-4) and is accepted, but its contents do not
+is an ordinary filesystem
+and is accepted, but its contents do not
 survive a reboot.
 .IP \[bu] 2
 .I vfat
 and
 .I exfat
-are supported with limits (section 8, FR-33): the sticky warning above, and
+are supported with limits: the sticky warning above, and
 an ordinary OS error for what the filesystem cannot represent (for example
 a symlink or a fifo).
 .IP \[bu] 2
-Operands on pseudo-filesystems are refused (FR-22), and filesystem roots
-are refused (FR-23):
+Operands on pseudo-filesystems are refused, and filesystem roots
+are refused:
 .I .trash
 would end up inside the tree being moved.
 .SH FILES
@@ -286,7 +279,7 @@ caller can write); widened back to 1777 on every run that touches it
 .TP
 .I <fs-root>/.trash/<uid>
 the caller's private directory, 0700, owned by the caller; a directory
-that is not the caller's is refused (FR-26)
+that is not the caller's is refused
 .TP
 .I <fs-root>/.trash/<uid>/index.jsonl
 the journal: one JSON object per line; a move writes a
@@ -298,10 +291,3 @@ record, a restore or a purge one; the compaction rewrites the file
 .BR rm (1),
 .BR rename (2),
 .BR unlink (2)
-.PP
-The specification is
-.IR docs/requirements.md
-in the repository; the stage reports and the gate logs are in
-.IR docs/
-and
-.IR work/ .

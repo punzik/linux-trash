@@ -8,9 +8,13 @@ import (
 )
 
 // TestReadmeSectionElevenMatchesTheSpecification is the machine half of the 2f gate
-// line "README §11 == §11 of the specification".
+// line "the deviations table == section 11 of the specification". The table used to
+// live in README.md under "## Deviations from `rm`"; it moved to
+// docs/deviations.md when the README became a user document, and the test follows
+// it. The name keeps "Readme" because the stage reports and the review log cite
+// this identifier, and a citation is checked against the code.
 //
-// The specification is written in Russian and the README in English, so the two can
+// The specification is written in Russian and the table in English, so the two can
 // never be compared as text, and a human comparing twenty-six rows by eye is the
 // check that this project has already watched go stale once (the README recited
 // "options not built yet" long after three of them were built). What can be compared
@@ -18,40 +22,40 @@ import (
 // and, inside each one, the references it rests on.
 //
 // So this asserts that both documents list the same `X-` identifiers in the same
-// order, that every README row has the three columns its header promises, and that
+// order, that every table row has the three columns its header promises, and that
 // every `FR-`/`NFR-`/`AC-`/`D-` reference the specification row cites appears in the
-// README row too. A row that drops a reference has dropped the reason the deviation
+// table row too. A row that drops a reference has dropped the reason the deviation
 // is allowed to exist, which is exactly how an undocumented difference becomes
 // permanent.
 func TestReadmeSectionElevenMatchesTheSpecification(t *testing.T) {
 	spec := sectionRows(t, "../docs/requirements.md", "## 11.")
-	readme := sectionRows(t, "../README.md", "## Deviations from `rm`")
+	deviations := sectionRows(t, "../docs/deviations.md", "## Deviations from `rm`")
 	if len(spec) == 0 {
 		t.Fatal("§11 of the specification has no rows")
 	}
-	if len(readme) != len(spec) {
-		t.Errorf("README lists %d deviations, §11 of the specification lists %d", len(readme), len(spec))
+	if len(deviations) != len(spec) {
+		t.Errorf("docs/deviations.md lists %d deviations, §11 of the specification lists %d", len(deviations), len(spec))
 	}
 	for i, s := range spec {
-		if i >= len(readme) {
-			t.Errorf("%s: no row in README at this position", s.id)
+		if i >= len(deviations) {
+			t.Errorf("%s: no row in docs/deviations.md at this position", s.id)
 			continue
 		}
-		r := readme[i]
+		r := deviations[i]
 		if r.id != s.id {
-			t.Errorf("row %d: README has %s where §11 has %s — the two lists are out of order",
+			t.Errorf("row %d: docs/deviations.md has %s where §11 has %s — the two lists are out of order",
 				i+1, r.id, s.id)
 			continue
 		}
 		if strings.TrimSpace(r.deviation) == "" || strings.TrimSpace(r.reason) == "" {
-			t.Errorf("%s: the README row is missing its description or its reason", r.id)
+			t.Errorf("%s: the docs/deviations.md row is missing its description or its reason", r.id)
 		}
 		// The identifiers are compared as whole identifiers, extracted from the two rows by
 		// the same matcher, so FR-2 in one row cannot be satisfied by FR-2d in the other.
-		readmeRefs := rowReferences(r.id + " " + r.raw)
+		deviationRefs := rowReferences(r.id + " " + r.raw)
 		missing := map[string]bool{}
 		for _, ref := range s.refs {
-			if !readmeRefs[ref] {
+			if !deviationRefs[ref] {
 				missing[ref] = true
 			}
 		}
@@ -60,7 +64,7 @@ func TestReadmeSectionElevenMatchesTheSpecification(t *testing.T) {
 			for ref := range missing {
 				names = append(names, ref)
 			}
-			t.Errorf("%s: §11 rests this row on %s, the README row does not mention it",
+			t.Errorf("%s: §11 rests this row on %s, the docs/deviations.md row does not mention it",
 				r.id, strings.Join(sortedNames(names), ", "))
 		}
 	}
@@ -93,7 +97,7 @@ func rowReferences(raw string) map[string]bool {
 }
 
 // sectionRows reads the table of rows under the section whose heading starts with the
-// given prefix. The README is a document a person edits, so the reader is tolerant of
+// given prefix. The deviations table is a document a person edits, so the reader is tolerant of
 // whitespace and of the escaped pipes the option lists contain (`--list\|--restore`),
 // which is why the columns are taken by position from the ends rather than by a plain
 // split.
