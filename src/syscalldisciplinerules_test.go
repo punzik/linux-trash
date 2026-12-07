@@ -87,6 +87,16 @@ func (l *lockedImporter) ImportFrom(path, srcDir string, mode types.ImportMode) 
 	return l.inner.Import(path)
 }
 
+// isZeroLiteral reports whether an expression is the literal 0 and nothing else: the
+// flag word the compaction swap of FR-45 passes (D3-35). It is deliberately a syntax
+// check and not a value check: "0", "00" and "0x0" are the same number, and the rule
+// is about what a reader of the call site sees — a flag word that is the number zero,
+// written as the number zero, with no identifier for a rename rule to misread.
+func isZeroLiteral(e ast.Expr) bool {
+	lit, ok := e.(*ast.BasicLit)
+	return ok && lit.Kind == token.INT && lit.Value == "0"
+}
+
 // checkNoreplaceFlag asserts that the flags argument of the single renameat2 call
 // denotes the package-level constant renameNoreplace and that its value is
 // RENAME_NOREPLACE, which is 1 in linux/fs.h. Resolving the identifier instead of

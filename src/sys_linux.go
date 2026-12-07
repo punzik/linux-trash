@@ -338,6 +338,63 @@ func openatJournal(dirFD int, name string) (int, error) {
 	return int(fd), nil
 }
 
+// openatTemp creates the compaction temporary file of FR-45 inside the per-user trash
+// directory and refuses anything that is already there.
+//
+// The flags are the same rule as openatJournal's: written out at the call site, because
+// the AC-24 rule can only clear a destructive open when it can evaluate the flag word
+// there. O_EXCL is the point of this one and the difference from the journal open: the
+// temporary file is created new and never replaces anything, so a leftover of an
+// interrupted compaction is an error (EEXIST) rather than something to overwrite
+// silently. The caller removes a leftover deliberately (unlinkNameFD, D3-5) before
+// calling here. The key this site adds to the allow-list is
+// `sys_linux.go:O_CREAT|O_EXCL|O_WRONLY#2` (docs/allowlist.md, D3-36).
+func openatTemp(dirFD int, name string) (int, error) {
+	const tempFlags = syscall.O_WRONLY | syscall.O_CREAT | syscall.O_EXCL | syscall.O_NOFOLLOW
+	p, err := syscall.BytePtrFromString(name)
+	if err != nil {
+		return -1, err
+	}
+	fd, _, errno := syscall.Syscall6(syscall.SYS_OPENAT, uintptr(dirFD),
+		uintptr(unsafe.Pointer(p)), uintptr(tempFlags), uintptr(indexFileMode), 0, 0)
+	if errno != 0 {
+		return -1, errno
+	}
+	return int(fd), nil
+}
+
+// renameOverwrite moves one name onto another inside the same directory and replaces
+// whatever is there. This is the one rename in the program that overwrites a destination
+// (FR-45): --fsck --compact swaps the compacted journal in over the old one, and the old
+// one is exactly what has to go. Everything else that moves a name is renameNoReplace.
+//
+// The overwrite is the reason this call is narrow: it is relative to two descriptors of
+// one directory, it takes the flag word as the literal 0 at the call site, and the
+// discipline rule (D3-35) allows exactly one such call in the program, here. What the
+// caller swaps is decided in fsckops.go under the journal's flock, and the commit point
+// of the whole compaction is this call: before it the old journal is intact, after it
+// the new one is.
+func renameOverwrite(dirFD int, oldName, newName string) error {
+	if !archSupportsSyscalls {
+		return syscall.ENOSYS
+	}
+	op, err := syscall.BytePtrFromString(oldName)
+	if err != nil {
+		return err
+	}
+	np, err := syscall.BytePtrFromString(newName)
+	if err != nil {
+		return err
+	}
+	_, _, errno := syscall.Syscall6(sysRenameat2, uintptr(dirFD),
+		uintptr(unsafe.Pointer(op)), uintptr(dirFD), uintptr(unsafe.Pointer(np)),
+		0, 0)
+	if errno != 0 {
+		return errno
+	}
+	return nil
+}
+
 // openatReadOnly opens an existing file inside a directory for reading and refuses
 // a symbolic link (FR-27, FR-44). No destructive bit: reading the journal cannot
 // change it.

@@ -191,6 +191,29 @@ var openFlagsAllowed = map[string]bool{
 	// O_EXCL, so the journal can never lose the records it already holds. The key is
 	// the one the rule printed, not one assembled by hand.
 	"sys_linux.go:O_APPEND|O_CREAT|O_WRONLY#1": true,
+	// The second destructive open is the compaction temporary file of 3d (FR-45,
+	// D3-36): O_CREAT creates it, O_EXCL refuses to replace anything that is already
+	// there (a leftover of an interrupted compaction is an error, not something to
+	// overwrite), O_WRONLY writes it. The key is the one the rule printed: the
+	// occurrence #2 because the journal open above is the first destructive open of
+	// this file.
+	"sys_linux.go:O_CREAT|O_EXCL|O_WRONLY#2": true,
+}
+
+// journalOpenKeys and compactOpenKeys are the reviewed sets the rule above is held to:
+// every entry of openFlagsAllowed must be one of them and every one of them must be in
+// the rule (TestNoDeletionCallsOutsideAllowedFiles). journalOpenKeys is the whole set of
+// opens stage 1b performs with destructive flags: the journal of FR-40, appended and
+// never truncated. compactOpenKeys is what 3d adds (D3-36): the temporary file of
+// --fsck --compact, created by openatTemp. O_EXCL is in the set because the rule reads
+// bits, not intent: it is the bit that refuses to replace anything, and a key that left
+// it out would excuse the day someone drops it.
+var journalOpenKeys = map[string]bool{
+	"sys_linux.go:O_APPEND|O_CREAT|O_WRONLY#1": true,
+}
+
+var compactOpenKeys = map[string]bool{
+	"sys_linux.go:O_CREAT|O_EXCL|O_WRONLY#2": true,
 }
 
 // openFlagCount counts destructive opens per file while one package is checked, so

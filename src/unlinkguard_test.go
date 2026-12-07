@@ -21,8 +21,9 @@ import (
 //
 // It cannot see intent: opening an existing file with O_WRONLY (no O_TRUNC)
 // overwrites bytes too. That is why the index writer of stage 1 must use
-// O_APPEND|O_CREATE (FR-43) and the compact rewrite must write a temporary file
-// and rename it (FR-45), both of which a reviewer checks by reading index.go.
+// O_APPEND|O_CREATE (FR-43), and why the compact rewrite of 3d writes a
+// temporary file with O_EXCL and swaps it in with one audited rename (FR-45);
+// a reviewer checks all of it by reading index.go and fsckops.go.
 
 // deletionPatterns are the ways a destructive call could enter the code. They
 // are matched against source text, so they cover method forms too (".Remove("
@@ -383,33 +384,28 @@ func TestNoDeletionCallsOutsideAllowedFiles(t *testing.T) {
 				h.file, h.line, h.text, h.sample, h.key())
 		}
 	}
-	// Pinned as a literal in TestDeletionSurfaceIsPinned, the way journalOpenKeys is below.
-	// The other allow-list opened at stage 1b with exactly one entry: the append-only
-	// journal. What it may contain is written here as a literal rather than as "not
-	// empty", so a second destructive open has to change this line too — a reviewed
-	// diff, not only a new map entry (AC-24).
-	if len(openFlagsAllowed) != len(journalOpenKeys) {
-		t.Errorf("the open-flags allow-list = %v, want the %d entry/entries of the journal",
-			openFlagsAllowed, len(journalOpenKeys))
+	// Pinned as literals next to openFlagsAllowed, the way the deletion surface is
+	// pinned in TestDeletionSurfaceIsPinned: the allow-list opened at stage 1b with
+	// one entry and 3d added the compaction temporary file (D3-36), so what it may
+	// contain is written as literals, not as "not empty" — a third destructive open
+	// has to change this line too, a reviewed diff and not only a map entry (AC-24).
+	if len(openFlagsAllowed) != len(journalOpenKeys)+len(compactOpenKeys) {
+		t.Errorf("the open-flags allow-list = %v, want the %d reviewed entries",
+			openFlagsAllowed, len(journalOpenKeys)+len(compactOpenKeys))
 	}
 	for key := range openFlagsAllowed {
-		if !journalOpenKeys[key] {
-			t.Errorf("%q is excused by the open-flags allow-list but is not the journal open; "+
+		if !journalOpenKeys[key] && !compactOpenKeys[key] {
+			t.Errorf("%q is excused by the open-flags allow-list but is not a reviewed open; "+
 				"a new destructive open needs its own reviewed entry here and in docs/allowlist.md", key)
 		}
 	}
-	for key := range journalOpenKeys {
-		if !openFlagsAllowed[key] {
-			t.Errorf("the journal open %q is no longer allow-listed; the index cannot be written", key)
+	for _, set := range []map[string]bool{journalOpenKeys, compactOpenKeys} {
+		for key := range set {
+			if !openFlagsAllowed[key] {
+				t.Errorf("the reviewed open %q is no longer allow-listed; a mode that needs it cannot write", key)
+			}
 		}
 	}
-}
-
-// journalOpenKeys is the whole set of opens stage 1b is allowed to perform with
-// destructive flags: the journal of FR-40, appended and never truncated. See the
-// comment on openFlagsAllowed for why each bit is there.
-var journalOpenKeys = map[string]bool{
-	"sys_linux.go:O_APPEND|O_CREAT|O_WRONLY#1": true,
 }
 
 // TestScanDetectsDeletions proves the guard is not vacuous: every kind of

@@ -29,6 +29,8 @@ var implementedOptions = map[string]bool{
 	"--list":                   true, // FR-50, the basket listing of 3a
 	"--restore":                true, // FR-52, the basket restore of 3b
 	"--purge":                  true, // FR-55, the basket deletion of 3c
+	"--fsck":                   true, // FR-56, the basket check of 3d
+	"--compact":                true, // FR-45, the journal compaction of 3d
 	"--older-than":             true, // FR-55, which recorded ages --purge takes
 	"--path":                   true, // FR-52, which recorded source path to restore
 	"--to":                     true, // FR-53, the directory to restore into

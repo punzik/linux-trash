@@ -31,14 +31,16 @@ import (
 // variable, and the syscall number can be written as a bare literal. So this
 // parses the package and asserts, on the syntax tree:
 //
-//   - exactly one call passes sysRenameat2 to a raw syscall function, it lives in
-//     sys_linux.go, and its flags argument is the identifier renameNoreplace;
+//   - exactly one call passes sysRenameat2 with the no-replace flag, in sys_linux.go,
+//     its flags argument the identifier renameNoreplace. At most one further call
+//     passes it with the flag word as the literal 0 (the compaction swap of FR-45,
+//     D3-35, in sys_linux.go too); a third call site or other flags: violation;
 //   - renameNoreplace is declared once, as a constant equal to 1, and is never
 //     assigned or shadowed anywhere, so the identifier cannot mean anything else;
 //   - sysRenameat2 is referenced only in sys_linux.go and in the sysnum_*.go files
 //     that define it;
 //   - no raw syscall call uses a numeric literal for the syscall number, which
-//     closes the "Syscall6(316, ...)" route around the previous two rules.
+//     closes the "Syscall6(316, ...)" route around the previous rules.
 func TestRenameIsAlwaysNoreplace(t *testing.T) {
 	if v := syscallDisciplineViolations(t, "."); len(v) != 0 {
 		for _, x := range v {
@@ -270,22 +272,26 @@ func syscallDisciplineViolations(t *testing.T, dir string) []string {
 		})
 	}
 
-	// Exactly one renameat2, in the primitive file, with the no-replace flag.
-	if len(renameCalls) != 1 {
-		var at []string
-		for _, c := range renameCalls {
-			at = append(at, c.pos.String())
-		}
-		violations = append(violations, fmt.Sprintf(
-			"found %d raw renameat2 call sites %v, want exactly one in sys_linux.go",
-			len(renameCalls), at))
-	} else {
-		c := renameCalls[0]
+	// Exactly one renameat2 with the no-replace flag (FR-30), at most one with the
+	// literal 0 (the compaction swap of FR-45, D3-35), both in the primitive file.
+	noreplace, compactSwap := 0, 0
+	for _, c := range renameCalls {
 		if filepath.Base(c.pos.Filename) != "sys_linux.go" {
-			violations = append(violations, fmt.Sprintf(
-				"the renameat2 call is at %s, want it in sys_linux.go", c.pos))
+			violations = append(violations, fmt.Sprintf("the renameat2 call is at %s, want it in sys_linux.go", c.pos))
+			continue
 		}
+		if isZeroLiteral(c.flags) {
+			compactSwap++
+			continue
+		}
+		noreplace++
 		violations = append(violations, checkNoreplaceFlag(info, typePkg, c.flags, c.pos)...)
+	}
+	if noreplace != 1 {
+		violations = append(violations, fmt.Sprintf("found %d renameat2 calls without the no-replace flag, want exactly one with renameNoreplace", noreplace))
+	}
+	if compactSwap > 1 {
+		violations = append(violations, fmt.Sprintf("found %d renameat2 calls with the literal 0 flag, want at most one: the compaction swap of FR-45", compactSwap))
 	}
 
 	// The unlinkat primitives of --purge: the number is allow-listed, and what makes it

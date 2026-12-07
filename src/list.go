@@ -236,15 +236,21 @@ func listBasketItems(dirFD int, stderr io.Writer) ([]listItem, error) {
 	// A record in a settled state (`restored`, `purged`) is a true statement about an
 	// object that used to be here. If the object is nevertheless still in the directory,
 	// the journal does not describe it any more, and an object the journal does not
-	// describe is what FR-51 calls an orphan. The two loops below share that rule through
-	// liveRecord: dropping a settled record's object out of the listing would hide an
-	// object the user can see on disk, and `--fsck` in 3d inherits the same definition.
+	// describe is what FR-51 calls an orphan; --fsck in 3d applies the same definition
+	// (D3-31). The two loops below share that rule: dropping a settled record's object
+	// out of the listing would hide an object the user can see on disk.
+	//
+	// What the record loop shows besides the live records is what 3d made reachable
+	// (D3-37): a `missing` record is the verdict about its own object and the listing
+	// is where the user reads it, and a record with a state this program never writes
+	// is shown with that state instead of being dropped — the journal names a source
+	// for the object, and a listing that hid it would hide the damage too.
 	liveRecord := func(id string) bool {
 		rec, ok := records[id]
 		return ok && (rec.State == stateStaged || rec.State == stateTrashed || rec.State == stateError)
 	}
 	for id, rec := range records {
-		if !liveRecord(id) {
+		if rec.State == stateRestored || rec.State == statePurged {
 			continue
 		}
 		item := listItem{
@@ -274,6 +280,12 @@ func listBasketItems(dirFD int, stderr io.Writer) ([]listItem, error) {
 	}
 	for name := range names {
 		if liveRecord(name) {
+			continue
+		}
+		if rec, ok := records[name]; ok && rec.State != stateRestored && rec.State != statePurged {
+			// The record loop showed this object with its own state — `missing`, or
+			// a state this program does not write — and such a record names the
+			// object even when it is not one the listing calls live (D3-37).
 			continue
 		}
 		item := listItem{id: name, state: markOrphan, orphan: true, typ: "?", utc: "-"}

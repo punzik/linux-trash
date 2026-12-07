@@ -205,12 +205,11 @@ func TestParseArgsRefusesUnimplemented(t *testing.T) {
 	// owns (--all, --fs, --state, --json), which 3a gave the basket listing of FR-50; and
 	// --restore with the two options it owns (--path, --to), which 3b gave the basket
 	// restore of FR-52; --purge with the selectors it owns (an id, --all, --older-than),
-	// which 3c gave the deletion of FR-55. What is left here is what the next substages
-	// still owe.
+	// which 3c gave the deletion of FR-55; --fsck with --compact, which 3d gave the
+	// check of FR-56 and the compaction of FR-45. What is left here is what the next
+	// substage still owes.
 	for _, argv := range [][]string{
-		{"--fsck"},
 		{"--init", "/tmp"},
-		{"--fsck", "--compact"},
 	} {
 		_, err := parseArgs(argv)
 		if err == nil {
@@ -398,8 +397,10 @@ func TestNotImplementedStandsAlone(t *testing.T) {
 	// standsAlone decides the try-help line for two kinds of error, and the second one is
 	// older than 2d: the build-stage report must not grow a line telling the user to read
 	// a --help that does not describe the missing behaviour yet (mutation m21 of the 2d
-	// review dropped this half of the rule and the suite stayed green).
-	code, _, errOut := runRemovedStrings([]string{"--fsck"}, "")
+	// review dropped this half of the rule and the suite stayed green). The option is
+	// --init since 3d registered --fsck: what the check needs is any option this build
+	// still refuses, not a particular one.
+	code, _, errOut := runRemovedStrings([]string{"--init", "/tmp"}, "")
 	if code != exitFailure {
 		t.Errorf("exit = %d, want %d", code, exitFailure)
 	}

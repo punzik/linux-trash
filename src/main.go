@@ -58,6 +58,10 @@ var modes = map[mode]modeFunc{
 	// 3c adds the first mode that removes. It is registered here and in implementedOptions
 	// at the same moment, and the destructive call it reaches is in purgeops.go alone.
 	modePurge: purgeMode,
+	// 3d adds the mode that owns the journal: the check of FR-56 and, with --compact,
+	// the rewrite of FR-45. It is registered here and in implementedOptions at the same
+	// moment, and the rewrite it reaches is in fsckops.go alone.
+	modeFSCK: fsckMode,
 }
 
 // removeMode is the operand loop of the rm-compatible mode (FR-1, FR-36, FR-37).

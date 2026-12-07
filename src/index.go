@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -162,13 +163,9 @@ func openIndex(dirFD, uid int) (*indexJournal, error) {
 	// fsync'd, the directory was not).
 	_, statErr := fstatAt(dirFD, indexName)
 	creating := statErr == syscall.ENOENT
-	fd, err := openatJournal(dirFD, indexName)
+	fd, err := lockNamedJournal(dirFD)
 	if err != nil {
-		return nil, fmt.Errorf("cannot open %s: %w", quoteName(indexName), err)
-	}
-	if err := flockExclusive(fd); err != nil {
-		closeFD(fd)
-		return nil, fmt.Errorf("cannot lock %s: %w", quoteName(indexName), err)
+		return nil, err
 	}
 	// The mode is asserted rather than trusted: O_CREAT applies the umask, so the
 	// file would otherwise inherit whatever the first caller's mask happened to be.
@@ -189,6 +186,71 @@ func openIndex(dirFD, uid int) (*indexJournal, error) {
 		}
 	}
 	return &indexJournal{fd: fd, uid: uid, now: trashTime}, nil
+}
+
+// journalLockTries bounds the re-open loop of lockNamedJournal. The loop exists for
+// one race — the compaction of FR-45 renames the journal under the flock — and each
+// try is an open and a lock of a file nobody else can be writing by then, so a
+// handful of them covers any realistic interleave; exhausting the bound is reported,
+// never spun on.
+const journalLockTries = 16
+
+// errJournalRenamed says the locked descriptor is not the file the journal name
+// points at: the name was swapped under the lock (FR-45's rename) between the open
+// and the flock.
+var errJournalRenamed = errors.New("the journal name moved under the lock")
+
+// lockNamedJournal opens the journal and takes the flock on it, retrying while the
+// descriptor it locked is not the file the name points at.
+//
+// The retry exists because the lock is on the file, not on the name: open-then-lock
+// leaves a window the compaction of FR-45 — the one place this program renames the
+// journal — can land in. A mover that opened before the swap and locked after it
+// would append its record to the detached old inode: the object survives, but the
+// record is lost, which is what FR-43 forbids. Under our own exclusive lock the
+// name cannot move again, so comparing the descriptor with the name after the flock
+// settles the question: match, and the lock is on the live journal; mismatch, close
+// and take it again.
+func lockNamedJournal(dirFD int) (int, error) {
+	var moved error
+	for tries := journalLockTries; tries > 0; tries-- {
+		fd, err := openatJournal(dirFD, indexName)
+		if err != nil {
+			return -1, fmt.Errorf("cannot open %s: %w", quoteName(indexName), err)
+		}
+		if err := flockExclusive(fd); err != nil {
+			closeFD(fd)
+			return -1, fmt.Errorf("cannot lock %s: %w", quoteName(indexName), err)
+		}
+		err = journalIsNamed(dirFD, fd)
+		if err == nil {
+			return fd, nil
+		}
+		moved = err
+		// Closing releases the lock on the descriptor that was not the name.
+		closeFD(fd)
+	}
+	return -1, fmt.Errorf("cannot lock %s: %w", quoteName(indexName), moved)
+}
+
+// journalIsNamed reports whether fd is the file the journal name points at. The
+// caller holds the flock and only the compaction renames the journal, so no swap
+// can land between the two stats: the answer describes the instant of the lock.
+func journalIsNamed(dirFD, fd int) error {
+	stFd, err := fstatFD(fd)
+	if err != nil {
+		return err
+	}
+	stName, err := fstatAt(dirFD, indexName)
+	if err != nil {
+		// The name is gone (or was never there): the descriptor cannot be it.
+		// Re-opening decides what that means — create, or report.
+		return err
+	}
+	if stFd.Dev != stName.Dev || stFd.Ino != stName.Ino {
+		return errJournalRenamed
+	}
+	return nil
 }
 
 // close releases the lock with the descriptor.
@@ -345,28 +407,23 @@ func readIndex(dirFD int, stderr io.Writer) (map[string]indexRecord, error) {
 const maxJournalLine = 1 << 20
 
 // readJournalLine reads one line without a length cap on the *line*: it returns the
-// first max bytes, reports the line as too long, and still consumes the remainder,
-// so the next call starts at the next line. A reader that refuses to read past a
-// long line loses every record after it, which is the failure FR-44 forbids.
+// first max bytes and reports the line as too long, and the next call still starts
+// at the next line. A reader that refuses to read past a long line loses every
+// record after it, which is the failure FR-44 forbids.
+//
+// The error reports the end of the file the way both readers need it: io.EOF comes
+// *with* the last line when that line had no newline of its own, and alone (with
+// empty text) when the file ended on a newline. bufio.ReadLine cannot tell those
+// two apart — it answers nil for both and saves the EOF for the next call — and
+// the compaction of FR-45 has to know, because a journal that ended without a
+// newline must not grow one.
 func readJournalLine(r *bufio.Reader, max int) (string, bool, error) {
-	var buf []byte
-	tooLong := false
-	for {
-		part, isPrefix, err := r.ReadLine()
-		if len(part) > 0 && !tooLong {
-			buf = append(buf, part...)
-			if len(buf) > max {
-				buf = buf[:max]
-				tooLong = true
-			}
-		}
-		if !isPrefix {
-			return string(buf), tooLong, err
-		}
-		if err != nil {
-			return string(buf), tooLong, err
-		}
+	part, err := r.ReadString('\n')
+	text := strings.TrimSuffix(part, "\n")
+	if len(text) > max {
+		return text[:max], true, err
 	}
+	return text, false, err
 }
 
 // formatMode renders the "mode" field of FR-41: an octal string with its leading

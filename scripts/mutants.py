@@ -599,6 +599,72 @@ MUTANTS = [
     ("M95-restore-empty-basket-claims-no-objects", "src/restore.go",
      'diagf(stderr, "nothing to restore: %s holds no live entry", quoteName(dirs.uidPath))',
      'diagf(stderr, "nothing to restore: %s holds no objects", quoteName(dirs.uidPath))', ""),
+    # --- 3d: --fsck and --fsck --compact ---------------------------------------
+    # M28 (reserved since the plan): the compaction drops the records it must keep.
+    # AC-22: after the compaction the objects are restorable — a trashed record the
+    # compaction removed is an object no --restore can be told about.
+    ("M28-compact-drops-trashed", "src/fsckops.go",
+     '\t\tcase l.rec.State == stateRestored || l.rec.State == statePurged:\n\t\t\tchanged = true',
+     '\t\tcase l.rec.State == stateRestored || l.rec.State == statePurged || l.rec.State == stateTrashed:\n\t\t\tchanged = true', ""),
+    # M30 (reserved since the plan): a broken line ends the check, and the rest of
+    # the journal is reported as clean without having been read (FR-44).
+    ("M30-fsck-stops-at-malformed", "src/fsckops.go",
+     '\t\t\tif err := json.Unmarshal([]byte(text), &rec); err != nil {\n\t\t\t\tdiagf(stderr, "index: skipping malformed line %d", line)\n\t\t\t\tjl.malformed++\n\t\t\t} else if !usableObjectID(rec.ID) {',
+     '\t\t\tif err := json.Unmarshal([]byte(text), &rec); err != nil {\n\t\t\t\tdiagf(stderr, "index: skipping malformed line %d", line)\n\t\t\t\tjl.malformed++\n\t\t\t\treturn jl, nil\n\t\t\t} else if !usableObjectID(rec.ID) {', ""),
+    # D3-31/FR-56 rev.29: the exit code is the answer a script reads. A check that
+    # found damage and exited clean is the "silence that looks like success" FR-56
+    # names.
+    ("M96-fsck-exits-clean-over-damage", "src/fsck.go",
+     '\treturn boolExit(len(findings) > 0 || jl.malformed > 0)',
+     '\treturn exitOK', ""),
+    # The check reports; it does not build. Opening the basket through the creating
+    # entry point would make --fsck the way a filesystem grows a basket nobody moved
+    # anything into (the --list rule of FR-50, inherited).
+    ("M97-fsck-creates-the-basket-it-checks", "src/fsck.go",
+     '\tdirs, err := openTrashDirsReadOnly(sel.root)',
+     '\tdirs, err := openTrashDirs(sel.root)', ""),
+    # D3-37: a record with a state this program never writes names its object, and
+    # the listing must show it with that state instead of dropping it or calling the
+    # object an orphan.
+    ("M98-list-hides-what-only-an-unusual-record-names", "src/list.go",
+     '\t\tif rec.State == stateRestored || rec.State == statePurged {\n\t\t\tcontinue\n\t\t}',
+     '\t\tif !liveRecord(id) {\n\t\t\tcontinue\n\t\t}', ""),
+    # D3-34: the leftover of an interrupted compaction has a name the next run finds.
+    # Without the removal O_EXCL turns the next compaction into an error it could
+    # have avoided, and the run refuses to clean up.
+    ("M99-compact-keeps-the-leftover", "src/fsckops.go",
+     '\tif err := unlinkNameFD(dirFD, compactTmpName); err != nil && err != syscall.ENOENT {',
+     '\tif err := error(nil); err != nil && err != syscall.ENOENT {', ""),
+    # D3-33 (review 3d): the one rewrite swaps the state token in the line's own
+    # bytes. A re-encode through encoding/json escapes "&", "<", ">" and would add
+    # the newline a journal without one never had: the file grows, AC-22 forbids it.
+    ("M100-compact-re-encodes-the-rewritten-line", "src/fsckops.go",
+     '\t\t\ttext := strings.Replace(l.text, `"state":"trashed"`, `"state":"missing"`, 1)',
+     '\t\t\trec2 := l.rec\n\t\t\trec2.State = stateMissing\n\t\t\tmt, _ := json.Marshal(rec2)\n\t\t\ttext := string(mt)', ""),
+    # D3-39 (review 3d): the lock is on the file, not on the name, and the
+    # compaction renames the name under the lock. Without the check after the flock
+    # an opener that arrived before the swap appends its record to the detached old
+    # inode: the object survives, the record is lost (FR-43).
+    ("M101-openIndex-locks-the-detached-journal", "src/index.go",
+     '\t\terr = journalIsNamed(dirFD, fd)\n\t\tif err == nil {\n\t\t\treturn fd, nil\n\t\t}\n\t\tmoved = err',
+     '\t\treturn fd, nil', ""),
+    # D3-33 (review 3d): a journal whose last line had no newline keeps that
+    # property; adding the missing newline grows the file by a byte (AC-22).
+    ("M102-compact-adds-the-newline-the-journal-never-had", "src/fsckops.go",
+     '\t\tif i < len(kept)-1 || !l.noNewline {',
+     '\t\tif i >= 0 || !l.noNewline {', ""),
+    # D3-33 (review 3d): the malformed lines are dropped unconditionally; a journal
+    # of nothing but damage then compacts to empty instead of reporting the same
+    # damage on every run forever.
+    ("M103-compact-ignores-the-malformed-lines", "src/fsckops.go",
+     '\tif jl.malformed > 0 {',
+     '\tif jl.malformed < 0 {', ""),
+    # D3-33 (review 3d): noNewline belongs to the last line of a journal that ended
+    # without one; marking every parsed line would strip the newline of a journal
+    # that ends with one.
+    ("M104-compact-marks-every-line-as-last", "src/fsckops.go",
+     '\t\t\t\tif readErr == io.EOF {',
+     '\t\t\t\tif true || readErr == io.EOF {', ""),
 ]
 
 

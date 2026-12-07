@@ -467,6 +467,10 @@ func (o *options) apply(id string, value string, hasValue bool) error {
 		o.state = value
 	case "--json":
 		o.jsonOut = true
+	case "--compact":
+		// FR-45: the journal rewrite of --fsck --compact. The combination rules
+		// (modePairRules) are what keep it from meaning anything without --fsck.
+		o.compact = true
 	}
 	return nil
 }

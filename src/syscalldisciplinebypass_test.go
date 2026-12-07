@@ -173,7 +173,15 @@ func TestSyscallDisciplineGuardFailsOnBypasses(t *testing.T) {
 	for _, tc := range []bypassCase{
 		{
 			name: "second renameat2 call without the flag", file: "extra.go", text: splitCall,
-			ruleText: "want exactly one in sys_linux.go",
+			ruleText: "want it in sys_linux.go",
+		},
+		{
+			// A second literal-0 swap in the primitive file must be caught by the count, not by placement (D3-35).
+			name:     "a second literal-0 renameat2 inside sys_linux.go",
+			ruleText: "want at most one",
+			patch: func(text string) string {
+				return text + "\nfunc sneakySecondSwap(dirFD int, old, new string) error {\n\top, _ := syscall.BytePtrFromString(old)\n\tnp, _ := syscall.BytePtrFromString(new)\n\t_, _, errno := syscall.Syscall6(sysRenameat2, uintptr(dirFD), uintptr(unsafe.Pointer(op)), uintptr(dirFD), uintptr(unsafe.Pointer(np)), 0, 0)\n\treturn errno\n}\n"
+			},
 		},
 		{
 			name: "renameat2 referenced from another file", file: "extra.go", text: otherFileRef,

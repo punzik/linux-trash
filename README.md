@@ -25,13 +25,13 @@ of the `rm` option surface: `-f -i -I -r -R -d -v --`, `--interactive=MODE`,
 `--preserve-root[=all]`, `--no-preserve-root`, `--dry-run`, `--help`, `--version` and
 the leading-hyphen hint.
 
-What this build does not have is the rest of the basket's own machinery: `--fsck` and
-`--init` with their filters (stages 3 and 4). Those
-options **parse and then refuse** with `not implemented at this build stage`: an option
-that is accepted and then ignored changes what the user believes the run did, so the
-answer is an explicit refusal (FR-30, NFR-4), and `--help` names every one of them rather
-than describing behaviour that is not there. The note is derived from the parser's own
-list, so an option leaves it the day the stage that implements it lands.
+What this build does not have is the last piece of the basket's machinery: `--init`
+(stage 3e) and the filters of stage 4. `--init` **parses and then refuses** with
+`not implemented at this build stage`: an option that is accepted and then ignored
+changes what the user believes the run did, so the answer is an explicit refusal
+(FR-30, NFR-4), and `--help` names every one of them rather than describing behaviour
+that is not there. The note is derived from the parser's own list, so an option leaves
+it the day the stage that implements it lands.
 
 `--list` is the basket read on its own, and it is read-only by construction: it
 prints the objects this filesystem's basket holds, which one of them a record still
@@ -116,6 +116,37 @@ The rules worth knowing before you rely on it:
   the two that take one (`--interactive`, `--preserve-root`) need `=` there too —
   `rm --interactive bogus` and `rm --preserve-root bogus` treat `bogus` as a file, exactly as
   this build treats it as an operand.
+
+## Inspecting the basket
+
+`--fsck` compares the basket of the current filesystem with its own journal and
+answers with the discrepancies it finds (FR-56):
+
+```sh
+trash --fsck                  # what is wrong, if anything
+trash --fsck --compact        # and clean the journal of what is settled
+```
+
+The rules worth knowing before you rely on it:
+
+* **It reads, and without `--compact` it changes nothing.** The basket is opened
+  through the same read-only entry point `--list` uses: a filesystem that never had a
+  basket is told so (`nothing to check: …`) and left as it was, exit 0.
+* **The report goes to stdout, one line per discrepancy** — `missing` (a live record
+  whose object is gone), `orphan` (an object no record accounts for), `staged` (a move
+  that did not complete), `unknown` (a state this program never writes) and
+  `conflict` (a record that contradicts the directory, in both directions). A
+  malformed journal line is counted and its FR-44 message goes to stderr; the scan
+  does not stop at it. Success is silent: **exit 0 means no discrepancies**, exit 1
+  means at least one was reported — including a basket the check could not read.
+* **`--compact` rewrites the journal and nothing else** (FR-45): settled records
+  (`restored`, `purged`) and malformed lines are dropped, a `trashed` record whose
+  object is gone is written as `missing` — the verdict `--fsck` itself printed — and
+  every other line is kept byte for byte. The file can only shrink, a second run
+  changes nothing, and everything that was restorable stays restorable. The rewrite
+  is tmp + fsync + rename + fsync of the directory under the journal's lock; the
+  rename is the commit point, and a failure before it leaves the journal intact.
+  Objects are never touched: an orphan stays an orphan and is reported again.
 
 ## Removing an object for good
 
@@ -244,6 +275,8 @@ src/                 package main, flat by design (NFR-9)
   refusal.go         which errno means what, per call site (FR-8, X-13)
   trashdir.go        the trash directory and its safety checks (FR-25..FR-28)
   index.go           the metadata journal (FR-40..FR-44)
+  fsck.go            --fsck: the check of FR-56 and its report
+  fsckops.go         the journal reader and the compaction of FR-45
   sys_linux.go       the raw syscalls, under the AC-24 guard
   sysnum_*.go        syscall numbers, one file per architecture
   *_test.go          tests, including the corpus loader and the deletion guard
@@ -258,9 +291,8 @@ docs/stage2.md       stage 2 breakdown, measurements, substage reports
 work/                local clone of coreutils, used as the behaviour reference
 ```
 
-Files appear with the stage that implements them (list.go, restore.go, purge.go,
-fsck.go and init.go are still to come), so no empty placeholders are carried ahead of
-time. Where a plan and the code disagree, the code is what is true: `docs/stage2.md`
+Files appear with the stage that implements them (init.go is still to come), so no
+empty placeholders are carried ahead of time. Where a plan and the code disagree, the code is what is true: `docs/stage2.md`
 describes the tree as it is and marks the rest as a plan.
 
 ## Behaviour reference
