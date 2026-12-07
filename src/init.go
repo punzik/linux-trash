@@ -47,7 +47,7 @@ func initMode(o *options, _ io.Reader, stdout, stderr io.Writer) int {
 	// basket is one, and -v would report it as created twice if every operand ran.
 	seen := map[string]bool{}
 	for _, op := range o.operands {
-		root, err := initOperandRoot(op)
+		root, err := initOperandRoot(op, stderr)
 		if err != nil {
 			reportError(err, stderr)
 			code = exitFailure
@@ -76,7 +76,7 @@ func initMode(o *options, _ io.Reader, stdout, stderr io.Writer) int {
 // not there yet ("--init /srv/new" prepares the filesystem where /srv/new will be),
 // and only the st_dev fallback of FR-20 needs the path to exist, in which case its
 // failure is this operand's error and no other's.
-func initOperandRoot(op string) (string, error) {
+func initOperandRoot(op string, stderr ...io.Writer) (string, error) {
 	// An empty operand names nothing, and the move path answers it the same way
 	// (checks.go: ENOENT before a single open): resolving "" to the working directory
 	// would silently prepare the filesystem of the cwd, which is not what an empty
@@ -88,7 +88,7 @@ func initOperandRoot(op string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("cannot resolve %s: %w", quoteName(op), err)
 	}
-	sel, err := fsRootOf(filepath.Clean(abs))
+	sel, err := fsRootOf(filepath.Clean(abs), stderr...)
 	if err != nil {
 		return "", err
 	}

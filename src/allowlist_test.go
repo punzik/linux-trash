@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -396,4 +397,50 @@ func openFlagKeysOf(violations []string) []string {
 		out = append(out, rest[:j])
 	}
 	return out
+}
+
+// TestAllowlistDocMatchesTheScanner is the reconciliation docs/allowlist.md rule 5
+// promises for stage 4: the document and the guard tables must name the same keys.
+// Every key-shaped token the document records has to be a key the guard allow-lists —
+// the format examples of the «Формат ключа» section excepted, pinned below so that a
+// new hypothetical key in the document is a change this test sees — and every key the
+// guard allow-lists has to be named in the document. A record without code is stale
+// (allowListIsExact says so); code without a record is what this test says so about,
+// in the direction the document lives.
+func TestAllowlistDocMatchesTheScanner(t *testing.T) {
+	doc, err := os.ReadFile("../docs/allowlist.md")
+	if err != nil {
+		t.Fatalf("read the allow-list document: %v", err)
+	}
+	// The format examples are illustrations, not records: purge.go holds no such call
+	// (the destructive sites live in sys_linux.go), and the section shows the key shape
+	// with them. Pinning them keeps a document edit that invents a key visible here;
+	// an example dropping out of the document is not an error — the examples illustrate.
+	docExamples := map[string]bool{
+		"purge.go:os.Remove#1":      true,
+		"purge.go:os.Remove#2":      true,
+		"purge.go:syscall.Unlink#1": true,
+	}
+	allowed := map[string]bool{}
+	for key := range deletionAllowed {
+		allowed[key] = true
+	}
+	for key := range openFlagsAllowed {
+		allowed[key] = true
+	}
+
+	tokens := regexp.MustCompile(`[A-Za-z0-9_]+\.go:[A-Za-z0-9_.|]+#[0-9]+`).
+		FindAllString(string(doc), -1)
+	seen := map[string]bool{}
+	for _, token := range tokens {
+		seen[token] = true
+		if !allowed[token] && !docExamples[token] {
+			t.Errorf("the document records %q, but the guard allows no such site and it is not a pinned format example", token)
+		}
+	}
+	for key := range allowed {
+		if !seen[key] {
+			t.Errorf("the guard allow-lists %q, but the document does not name it: the record goes into the document in the same diff as the code", key)
+		}
+	}
 }

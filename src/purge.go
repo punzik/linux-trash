@@ -108,7 +108,7 @@ func purgeMode(o *options, stdin io.Reader, stdout, stderr io.Writer) int {
 	if err != nil {
 		return reportError(fmt.Errorf("cannot read the working directory: %w", err), stderr)
 	}
-	view := newFSView()
+	view := newFSView(stderr)
 	sel, err := view.rootOf(cwd)
 	if err != nil {
 		return reportError(err, stderr)

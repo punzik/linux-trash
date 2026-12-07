@@ -93,7 +93,7 @@ func newRunState(o *options, stdin io.Reader, stdout, stderr io.Writer) *runStat
 		stdout:  stdout,
 		stderr:  stderr,
 		prompt:  newPrompter(o, stdin, stderr),
-		view:    newFSView(),
+		view:    newFSView(stderr),
 		stamp:   trashTime(),
 		baskets: map[string]*runBasket{},
 		pol: checkPolicy{

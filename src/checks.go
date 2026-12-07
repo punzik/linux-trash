@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,11 +41,22 @@ import (
 type fsView struct {
 	entries []mountEntry
 	err     error
+	// stderr is where the D4-4 fallback warning goes, once per invocation; a view
+	// built without it stays silent (test fixtures that build one directly).
+	stderr io.Writer
+	warned bool
 }
 
-func newFSView() *fsView {
+// newFSView takes the writer the fallback warning goes to; the variadic shape keeps
+// the call sites that do not warn the way they were (the precedent is
+// appendJournalRecord's optional reason).
+func newFSView(stderr ...io.Writer) *fsView {
 	entries, err := readMountTable(mountinfoPath())
-	return &fsView{entries: entries, err: err}
+	v := &fsView{entries: entries, err: err}
+	if len(stderr) > 0 {
+		v.stderr = stderr[0]
+	}
+	return v
 }
 
 // rootOf is fsRootOf against the cached table. fsRootOf keeps the same order and rules
@@ -61,6 +73,17 @@ func (v *fsView) rootOf(path string) (fsRootSelection, error) {
 	// The FR-20 fallback. The table's own error is left out of the message here:
 	// fsRootOf keeps it for the one-shot case, and on this path it would be repeated
 	// once per operand.
+	//
+	// D4-4: an unusable table changes the chosen root to the one the device rule
+	// names, and a silent fallback chooses someone else's basket without the user
+	// knowing — so the invocation says so, once. A table that was read but does not
+	// cover the path is not the case this warns about: the table answered, the
+	// answer simply did not name a mount point, and the device rule is the next
+	// witness rather than a substitute for a broken one.
+	if (v.err != nil || len(v.entries) == 0) && v.stderr != nil && !v.warned {
+		v.warned = true
+		diagf(v.stderr, "warning: mount table unreadable, falling back to device rules")
+	}
 	root, dev, devErr := fsRootByDeviceWithDev(path)
 	if devErr != nil {
 		return fsRootSelection{}, devErr

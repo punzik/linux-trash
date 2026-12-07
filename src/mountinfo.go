@@ -45,12 +45,11 @@ type mountEntry struct {
 // parseMountinfo reads a mountinfo stream. A malformed line is an error out of this
 // function; what the caller does with that answer is FR-20's business, and it falls back
 // to the device rule rather than refusing — so an unusable table changes the chosen trash
-// root to the one the device rule names, in the listing and in a move alike, and does so
-// without a word on stderr. That is the specified fallback, not a hole here: the table is
-// read to know which filesystem a path is on, and the device rule answers the same question
-// by other means. A warning on that fallback is a change of output for every command
-// including the rm-compatible path, so it is not a thing this function can decide; see
-// docs/stage3.md §8.
+// root to the one the device rule names, in the listing and in a move alike. Since D4-4
+// (2026-12-07) that fallback says so: a root selection that lands on the device rule
+// because the table was unusable prints one warning line on stderr. The warning is not
+// this function's to print — it does not know whether a fallback will follow, and the
+// warning belongs to the point where the choice is made — see docs/stage4.md D4-4.
 func parseMountinfo(r io.Reader) ([]mountEntry, error) {
 	var out []mountEntry
 	sc := bufio.NewScanner(r)
@@ -421,11 +420,17 @@ type fsRootSelection struct {
 
 // fsRootOf selects the filesystem root of path, whose directory part must already
 // be resolved (FR-20). path may be a file: the st_dev walk only needs it to exist.
-func fsRootOf(path string) (fsRootSelection, error) {
+// The optional stderr is where the D4-4 fallback warning goes (see fsView.rootOf);
+// a call without it stays silent.
+func fsRootOf(path string, stderr ...io.Writer) (fsRootSelection, error) {
 	if err := checkCanonicalPath(path); err != nil {
 		return fsRootSelection{}, err
 	}
 	entries, tableErr := readMountTable(mountinfoPath())
+	// D4-4's warning condition: the table could not be used at all. Named apart from
+	// FR-20's "unusable", which also covers a readable table that does not cover the
+	// path — that case stays silent here.
+	tableBroken := tableErr != nil || len(entries) == 0
 	if tableErr == nil && len(entries) > 0 {
 		e, err := fsRootFor(path, entries)
 		if err == nil {
@@ -437,6 +442,12 @@ func fsRootOf(path string) (fsRootSelection, error) {
 	// question with less evidence, so the reason the table was unusable is kept in
 	// the error only when this fails too — otherwise the caller would have nothing
 	// to report about a root chosen without the mount table.
+	//
+	// D4-4: the unusable-table fallback warns here, once per call. A table that was
+	// read but does not cover the path is not this case — see fsView.rootOf.
+	if tableBroken && len(stderr) > 0 && stderr[0] != nil {
+		diagf(stderr[0], "warning: mount table unreadable, falling back to device rules")
+	}
 	root, dev, devErr := fsRootByDeviceWithDev(path)
 	if devErr != nil {
 		return fsRootSelection{}, fmt.Errorf(

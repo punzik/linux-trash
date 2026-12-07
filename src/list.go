@@ -170,7 +170,7 @@ func listMode(o *options, _ io.Reader, stdout, stderr io.Writer) int {
 	// default is the one the working directory is on. rootOf answers per path, so an
 	// unreadable mount table is not fatal here — it falls back to the device rule of
 	// FR-20 the same way a move does.
-	view := newFSView()
+	view := newFSView(stderr)
 	target, err := listTargetPath(o)
 	if err != nil {
 		return reportError(err, stderr)
