@@ -1161,8 +1161,11 @@ case ${1:-} in
 		# Same reason as everywhere else: `docker build` against a remote daemon builds an image
 		# there, from a context that is not this tree. The endpoint check belongs to any step that
 		# talks to the daemon; the image check does not — `build` is what creates the image.
+		# The Dockerfile lives under scripts/, not at the repository root: a root Dockerfile reads
+		# as "this is how the program is built in a container", and this image is the gate's test
+		# environment, not a way to build `trash` (the program is `go build -o trash ./src`).
 		docker_daemon_check
-		docker build -t "$IMAGE" "$repo"
+		docker build -t "$IMAGE" -f "$repo/scripts/Dockerfile" "$repo"
 		;;
 	gate)
 		docker_check

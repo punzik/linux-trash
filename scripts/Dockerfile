@@ -1,5 +1,11 @@
 # trash-gate — the hermetic test environment for this repository.
 #
+# This is NOT a way to build the program: `trash` is `go build -o trash ./src` (see README).
+# The image holds the toolchain and the scratch layout the gate runs in; the repository itself
+# is not copied into it. It lives under scripts/, next to the gate's single entry point
+# (scripts/gate.sh), and not at the repository root, where a Dockerfile reads as "build the
+# project in a container" — `docker build .` at the root is expected to fail.
+#
 # Why this exists: one agent ran `rm --no-preserve-root` against the developer's machine
 # and deleted a home directory. Since then, the gate is not allowed to run on a host
 # filesystem at all. Everything in the gate list — builds, the test suite, the corpus,
