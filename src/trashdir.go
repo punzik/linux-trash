@@ -128,6 +128,10 @@ type trashDirs struct {
 	// stickyUnsupported is the name of the filesystem when it cannot store
 	// S_ISVTX, which the caller prints once as the §8 warning.
 	stickyUnsupported string
+	// createdTrash/createdUserDir: which components openTrashDirs made itself (D3-43);
+	// only --init reads them, for its -v line.
+	createdTrash   bool
+	createdUserDir bool
 }
 
 // openTrashDirs returns the basket of fsRoot, creating whatever of it is missing
@@ -165,7 +169,7 @@ func openTrashDirs(fsRoot string) (*trashDirs, error) {
 	// (FR-28, §8 promise "/.trash") and in the -v line. Leading "//" is
 	// implementation-defined in POSIX, so it is not even the same path by the standard.
 	d.trashPath = cleanMountPath(joinOperandPath(fsRoot, name))
-	trashFD, err := ensureTrashDir(d.rootFD, name, d.trashPath, owner)
+	trashFD, err := ensureTrashDir(d.rootFD, name, d.trashPath, owner, &d.createdTrash)
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +177,7 @@ func openTrashDirs(fsRoot string) (*trashDirs, error) {
 
 	uidName := strconv.Itoa(uid)
 	d.uidPath = joinOperandPath(d.trashPath, uidName)
-	uidFD, err := ensurePerUserDir(d.trashFD, uidName, d.uidPath, owner)
+	uidFD, err := ensurePerUserDir(d.trashFD, uidName, d.uidPath, owner, &d.createdUserDir)
 	if err != nil {
 		return nil, err
 	}
@@ -330,11 +334,6 @@ func openTrashDirsReadOnly(fsRoot string) (*trashDirs, error) {
 	return d, nil
 }
 
-// ensureTrashDir returns a descriptor for <root>/<name>, creating it when it is
-// missing. The order is deliberate: stat without following, act on the errno, then
-// re-open without following and check *that* object. Creating and then checking
-// the same name again would be a window in which a hostile /tmp-like root could
-// replace the component between the two steps (NFR-3).
 // ensureDir returns a descriptor for name under dirFD, creating it with createMode
 // when it is missing and refusing anything the check rejects.
 //
@@ -345,8 +344,11 @@ func openTrashDirsReadOnly(fsRoot string) (*trashDirs, error) {
 // first would report "too many levels of symbolic links" where the specification
 // promises the FR-26 diagnostic; skipping the second would leave a window in which
 // the component between the two calls is replaced by something else (NFR-3).
+// created, when not nil, is set only when mkdirat made the directory itself (D3-43):
+// a stat before races the create, and an EEXIST after it means another process won
+// that race, so -v must not claim the directory.
 func ensureDir(dirFD int, name, displayPath string, createMode uint32, check func(string, syscall.Stat_t) error,
-	creationFailure func(error) error) (int, error) {
+	creationFailure func(error) error, created *bool) (int, error) {
 	st, err := fstatAt(dirFD, name)
 	switch {
 	case err == nil:
@@ -354,11 +356,15 @@ func ensureDir(dirFD int, name, displayPath string, createMode uint32, check fun
 			return -1, err
 		}
 	case err == syscall.ENOENT:
-		if mkErr := mkdiratMode(dirFD, name, createMode); mkErr != nil && mkErr != syscall.EEXIST {
+		mkErr := mkdiratMode(dirFD, name, createMode)
+		if mkErr != nil && mkErr != syscall.EEXIST {
 			if creationFailure != nil {
 				return -1, creationFailure(mkErr)
 			}
 			return -1, fmt.Errorf("cannot create %s: %v", quoteName(displayPath), mkErr)
+		}
+		if created != nil && mkErr == nil {
+			*created = true
 		}
 	default:
 		return -1, fmt.Errorf("cannot read %s: %w", quoteName(displayPath), err)
@@ -377,10 +383,9 @@ func ensureDir(dirFD int, name, displayPath string, createMode uint32, check fun
 		return -1, err
 	}
 	// The mode is set after the checks, on the descriptor that was checked: mkdir
-	// applied the umask, and a basket cannot be allowed to inherit whatever umask
-	// the first caller had (FR-25). EPERM is tolerated because on a filesystem
-	// without Unix permissions the mode is a mount option; the §8 warning is the
-	// honest report there.
+	// applied the umask, and a basket cannot inherit whatever umask the first caller
+	// had (FR-25). EPERM is tolerated because on a filesystem without Unix permissions
+	// the mode is a mount option; the §8 warning is the honest report there.
 	if chmodErr := fchmodFD(fd, createMode); chmodErr != nil && chmodErr != syscall.EPERM {
 		closeFD(fd)
 		return -1, fmt.Errorf("cannot set mode %o on %s: %w", createMode, quoteName(displayPath), chmodErr)
@@ -388,17 +393,17 @@ func ensureDir(dirFD int, name, displayPath string, createMode uint32, check fun
 	return fd, nil
 }
 
-func ensureTrashDir(rootFD int, name, displayPath string, owner int) (int, error) {
+func ensureTrashDir(rootFD int, name, displayPath string, owner int, created *bool) (int, error) {
 	return ensureDir(rootFD, name, displayPath, trashRootMode,
 		func(path string, st syscall.Stat_t) error { return checkTrashRootStat(path, st, owner) },
-		func(err error) error { return trashCreateError(displayPath, err, owner) })
+		func(err error) error { return trashCreateError(displayPath, err, owner) }, created)
 }
 
 // ensurePerUserDir returns a descriptor for <trash>/<uid>, creating it when it is
 // missing (FR-25, FR-26).
-func ensurePerUserDir(trashFD int, name, displayPath string, owner int) (int, error) {
+func ensurePerUserDir(trashFD int, name, displayPath string, owner int, created *bool) (int, error) {
 	return ensureDir(trashFD, name, displayPath, perUserMode,
-		func(path string, st syscall.Stat_t) error { return checkPerUserStat(path, st, owner) }, nil)
+		func(path string, st syscall.Stat_t) error { return checkPerUserStat(path, st, owner) }, nil, created)
 }
 
 // checkTrashRootStat is FR-26 for the shared directory: a real directory, not a

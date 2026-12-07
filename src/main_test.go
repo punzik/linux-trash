@@ -48,27 +48,40 @@ func TestVersionAndHelp(t *testing.T) {
 	})
 }
 
-// TestUnregisteredModesRefuse pins the half of the safety property that is left after
-// the removal path landed: the mode this build implements is registered, and every mode
-// that is not implemented yet is still reported as not implemented instead of doing
-// something partial with the basket (FR-1, FR-30, NFR-4). Those modes arrive in stage 3.
+// holdModeUnregistered removes a mode from the dispatch table for the duration of one
+// test, and puts it back at the end. 3e registered the last mode of stage 3, so the
+// dispatch refusal no longer has a real trigger — but it is the safety net the run()
+// dispatch promises for the stages that add modes, and this keeps it honest from the
+// entry point (the sibling of holdOptionPending in cli_test.go, same D3-46 reasoning).
+func holdModeUnregistered(t *testing.T, m mode) {
+	t.Helper()
+	old, had := modes[m]
+	delete(modes, m)
+	t.Cleanup(func() {
+		if had {
+			modes[m] = old
+		}
+	})
+}
+
+// TestUnregisteredModesRefuse pins the safety property of the dispatch: every mode this
+// build implements is registered, and a mode that is not registered is still reported as
+// not implemented instead of doing something partial with the basket (FR-1, FR-30,
+// NFR-4). Stage 3 registered all six modes, so the first half is now a complete list and
+// the second half is tested on a held mode: the refusal branch in run() stays for the
+// stages that add modes, and a mode that lands without being registered still cannot
+// pass silently — the loop below would print the refusal for a mode that was supposed
+// to work.
 func TestUnregisteredModesRefuse(t *testing.T) {
-	if _, ok := modes[modeRemove]; !ok {
-		t.Fatal("modeRemove is not registered; substage 1c2 owns it")
+	for m, owner := range map[mode]string{
+		modeRemove: "1c2", modeList: "3a", modeRestore: "3b",
+		modePurge: "3c", modeFSCK: "3d", modeInit: "3e",
+	} {
+		if _, ok := modes[m]; !ok {
+			t.Fatalf("mode %s is not registered; substage %s owns it", m, owner)
+		}
 	}
-	// --list is the one mode 3a registered, and the same fact is pinned from both sides:
-	// registered here, and named as implemented in cli.go. The rest still owe the refusal,
-	// which is what --help promises, so a mode that lands without being registered here
-	// cannot pass silently — the loop below would print the refusal for a mode that was
-	// supposed to work.
-	if _, ok := modes[modeList]; !ok {
-		t.Fatal("modeList is not registered; substage 3a owns it")
-	}
-	if _, ok := modes[modeRestore]; !ok {
-		t.Fatal("modeRestore is not registered; substage 3b owns it")
-	}
-	// 3c registered --purge and 3d --fsck, so they left this list; --init is what is
-	// left.
+	holdModeUnregistered(t, modeInit)
 	for _, argv := range [][]string{
 		{"--init", "/tmp"},
 	} {

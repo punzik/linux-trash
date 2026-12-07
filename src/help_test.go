@@ -127,8 +127,11 @@ func TestHelpLinesFitTheWidth(t *testing.T) {
 // TestHelpPrintsTheUnimplementedNote is the half that reads the output rather than the
 // function: unimplementedNote() can return a correct list that printUsage never prints,
 // and a test made only of that function and pendingOptions() would agree with itself
-// while --help stays silent about what does not work yet.
+// while --help stays silent about what does not work yet. 3e registered the last option,
+// so the note is exercised on a held pending option (D3-46): the note is infrastructure
+// for the stages that parse more than they run.
 func TestHelpPrintsTheUnimplementedNote(t *testing.T) {
+	holdOptionPending(t, "--init")
 	out := helpOutput(t)
 	note := unimplementedNote()
 	if !strings.Contains(out, helpNoteLead) {
@@ -205,6 +208,7 @@ func TestHelpSplitsRmOptionsFromExtensions(t *testing.T) {
 // there). The second loop checks the claim itself through the entry point a user goes
 // through, so the note cannot be a list that only agrees with itself.
 func TestHelpSaysWhatIsNotBuiltYet(t *testing.T) {
+	holdOptionPending(t, "--init")
 	note := unimplementedNote()
 	if note == "" {
 		t.Fatal("the note is empty while options remain unregistered")
@@ -237,6 +241,23 @@ func TestHelpSaysWhatIsNotBuiltYet(t *testing.T) {
 		if out != "" {
 			t.Errorf("%s: stdout %q, want nothing", id, out)
 		}
+	}
+}
+
+// TestHelpHasNoNoteWhenNothingIsPending is the 3e end of the note's design: the note is
+// derived from the parser's own list, and "when the last mode lands the note disappears"
+// (version.go) is now a fact about this build, not a promise. --help must not grow an
+// empty or stale note, and the pending list it reads must really be empty.
+func TestHelpHasNoNoteWhenNothingIsPending(t *testing.T) {
+	if names := pendingOptions(); len(names) != 0 {
+		t.Fatalf("pendingOptions() = %v, want empty: 3e implemented the last option", names)
+	}
+	if note := unimplementedNote(); note != "" {
+		t.Errorf("unimplementedNote() = %q, want empty", note)
+	}
+	out := helpOutput(t)
+	if strings.Contains(out, helpNoteLead) {
+		t.Errorf("--help prints the not-implemented note with nothing pending:\n%s", out)
 	}
 }
 

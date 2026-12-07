@@ -665,6 +665,31 @@ MUTANTS = [
     ("M104-compact-marks-every-line-as-last", "src/fsckops.go",
      '\t\t\t\tif readErr == io.EOF {',
      '\t\t\t\tif true || readErr == io.EOF {', ""),
+    # 3e. M31 (reserved since the plan): the shared directory loses the sticky bit at
+    # creation — FR-25's 1777 becomes 0777, and the basket every user can write into
+    # becomes one where they can delete each other's objects. Killed by the mode the
+    # tests read back from the kernel: the AC-12 run and the stage-1 creation test.
+    ("M31-init-without-sticky", "src/trashdir.go",
+     '\ttrashRootMode = 0o1777 // <fs-root>/.trash: shared, sticky',
+     '\ttrashRootMode = 0o0777 // <fs-root>/.trash: shared, sticky', ""),
+    # D3-41: the refusal that comes before the first syscall. Without it a non-root
+    # run on a directory it owns creates a basket of the wrong owner — the state
+    # FR-57 does not promise and the next run would trust.
+    ("M105-init-skips-the-root-check", "src/init.go",
+     '\tif os.Getuid() != 0 {',
+     '\tif false && os.Getuid() != 0 {', ""),
+    # D3-43: -v reports what was created. A run that reports a creation that did not
+    # happen is the lie this mode exists to avoid: the second run of the idempotence
+    # case prints two lines it did not create.
+    ("M106-init-reports-what-it-did-not-create", "src/init.go",
+     '\t\tif dirs.createdTrash {',
+     '\t\tif true || dirs.createdTrash {', ""),
+    # FR-57 names its operands: a --init with no path has nothing to prepare, and a
+    # run that accepts it and does nothing is the accepted-and-ignored option this
+    # program refuses everywhere else (FR-30, NFR-4).
+    ("M107-init-without-a-path-succeeds", "src/init.go",
+     '\tif len(o.operands) == 0 {',
+     '\tif false {', ""),
 ]
 
 

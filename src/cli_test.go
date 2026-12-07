@@ -45,6 +45,7 @@ func TestCheckOptionConflicts(t *testing.T) {
 		{"restore+-f", []string{"--restore", "-f"}, ""},
 		{"purge+-f", []string{"--purge", "-f"}, ""},
 		{"init+-v", []string{"--init", "-v"}, ""},
+		{"init+-f", []string{"--init", "-f"}, ""},
 		{"list+-f", []string{"--list", "-f"}, "option -f cannot be combined with --list"},
 		{"fsck+-f", []string{"--fsck", "-f"}, "option -f cannot be combined with --fsck"},
 		{"list+-v", []string{"--list", "-v"}, "option -v cannot be combined with --list"},
@@ -192,22 +193,41 @@ func TestParseArgsInformationalOptionsStopParsing(t *testing.T) {
 	}
 }
 
+// holdOptionPending marks an option as not implemented for the duration of one test,
+// and puts the map back the way it was at the end. 3e implemented the last option this
+// build parses, so the tests of the refusal rule can no longer find a real pending
+// option to refuse — but the rule and the machinery around it (the parser's refusal,
+// the --help note, the dispatch safety net) stay for the stages that parse more than
+// they run, and this is what keeps them honest from the entry point instead of being
+// deleted with their last trigger.
+//
+// The mutation is safe against the -race step only because every test that calls this
+// is sequential: a t.Parallel test waits for the whole sequential phase to finish,
+// and cleanups run inside it, before any parallel test can read the map.
+func holdOptionPending(t *testing.T, id string) {
+	t.Helper()
+	old, had := implementedOptions[id]
+	implementedOptions[id] = false
+	t.Cleanup(func() {
+		if had {
+			implementedOptions[id] = old
+		} else {
+			delete(implementedOptions, id)
+		}
+	})
+}
+
 func TestParseArgsRefusesUnimplemented(t *testing.T) {
 	// An option this build does not act on is refused rather than accepted and
 	// ignored: silently ignoring -I would make the run look like the one the user
-	// asked for (FR-30, NFR-4). Four groups have left this list: -i, which 1c3 gave the
-	// questions of FR-13; -I with --interactive and ---presume-input-tty, which 2c gave the
-	// one-time question, the WHEN values and the terminal answer; the two
-	// --preserve-root options, which 2d gave the failsafe of FR-4 — including
-	// --no-preserve-root, which parses and then does nothing, and doing nothing is the
-	// behaviour D-13 asks for, so it is implemented rather than pending; --dry-run,
-	// which 2e gave the read-only plan of FR-38; --list with the four selectors it
-	// owns (--all, --fs, --state, --json), which 3a gave the basket listing of FR-50; and
-	// --restore with the two options it owns (--path, --to), which 3b gave the basket
-	// restore of FR-52; --purge with the selectors it owns (an id, --all, --older-than),
-	// which 3c gave the deletion of FR-55; --fsck with --compact, which 3d gave the
-	// check of FR-56 and the compaction of FR-45. What is left here is what the next
-	// substage still owes.
+	// asked for (FR-30, NFR-4). Every group has left this list — -i and -I with
+	// --interactive and ---presume-input-tty (1c3, 2c), the two --preserve-root options
+	// (2d), --dry-run (2e), the selectors of --list, --restore, --purge and --fsck with
+	// --compact (3a…3d) — and 3e implemented --init, the last option this build parses.
+	// The rule is tested on a held option (D3-46): the machinery is infrastructure for
+	// the stages that parse more than they run, and it stays tested while nothing real
+	// is pending.
+	holdOptionPending(t, "--init")
 	for _, argv := range [][]string{
 		{"--init", "/tmp"},
 	} {
@@ -397,9 +417,10 @@ func TestNotImplementedStandsAlone(t *testing.T) {
 	// standsAlone decides the try-help line for two kinds of error, and the second one is
 	// older than 2d: the build-stage report must not grow a line telling the user to read
 	// a --help that does not describe the missing behaviour yet (mutation m21 of the 2d
-	// review dropped this half of the rule and the suite stayed green). The option is
-	// --init since 3d registered --fsck: what the check needs is any option this build
-	// still refuses, not a particular one.
+	// review dropped this half of the rule and the suite stayed green). 3e registered the
+	// last option, so the refused option is held pending for the test (D3-46): what the
+	// check needs is any option this build refuses, not a particular one.
+	holdOptionPending(t, "--init")
 	code, _, errOut := runRemovedStrings([]string{"--init", "/tmp"}, "")
 	if code != exitFailure {
 		t.Errorf("exit = %d, want %d", code, exitFailure)

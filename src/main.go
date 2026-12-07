@@ -62,6 +62,11 @@ var modes = map[mode]modeFunc{
 	// the rewrite of FR-45. It is registered here and in implementedOptions at the same
 	// moment, and the rewrite it reaches is in fsckops.go alone.
 	modeFSCK: fsckMode,
+	// 3e adds the last mode of stage 3: the one that prepares the basket instead of
+	// using it (FR-57). With it every option this build parses is implemented, and the
+	// refusal below and the note in --help keep the shape they were built with — the
+	// safety net for the stages that parse more than they run.
+	modeInit: initMode,
 }
 
 // removeMode is the operand loop of the rm-compatible mode (FR-1, FR-36, FR-37).

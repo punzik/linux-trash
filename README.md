@@ -25,13 +25,13 @@ of the `rm` option surface: `-f -i -I -r -R -d -v --`, `--interactive=MODE`,
 `--preserve-root[=all]`, `--no-preserve-root`, `--dry-run`, `--help`, `--version` and
 the leading-hyphen hint.
 
-What this build does not have is the last piece of the basket's machinery: `--init`
-(stage 3e) and the filters of stage 4. `--init` **parses and then refuses** with
-`not implemented at this build stage`: an option that is accepted and then ignored
-changes what the user believes the run did, so the answer is an explicit refusal
-(FR-30, NFR-4), and `--help` names every one of them rather than describing behaviour
-that is not there. The note is derived from the parser's own list, so an option leaves
-it the day the stage that implements it lands.
+Stage 3 is complete: every basket mode has landed (`--list`, `--restore`, `--purge`,
+`--fsck --compact`, `--init`), and with it every option this build parses is
+implemented. The `not implemented at this build stage` report and the `--help` note
+that named the pending options are gone from the running program — the machinery
+behind them stays, derived from the parser's own list, for the day a build parses
+more than it runs (FR-30, NFR-4). What remains of the roadmap is stage 4: the
+hardening and delivery gate of §15.
 
 `--list` is the basket read on its own, and it is read-only by construction: it
 prints the objects this filesystem's basket holds, which one of them a record still
@@ -116,6 +116,36 @@ The rules worth knowing before you rely on it:
   the two that take one (`--interactive`, `--preserve-root`) need `=` there too —
   `rm --interactive bogus` and `rm --preserve-root bogus` treat `bogus` as a file, exactly as
   this build treats it as an operand.
+
+## Preparing the basket
+
+`--init` is what a root runs once per filesystem to make the basket the way the
+requirements name it (FR-57, FR-25):
+
+```sh
+sudo trash --init /            # /.trash at 1777 root:root, /.trash/0 at 0700
+sudo trash --init -v /srv/np   # and say what was created
+```
+
+The rules worth knowing before you rely on it:
+
+* **It is root's mode, and refuses before the first syscall otherwise.** On a
+directory the caller owns, `mkdirat` would succeed and leave a basket of the wrong
+owner — which FR-57 does not promise and the next run would trust — so a non-root
+run is refused with `refusing to init: --init requires root (uid 0)` and creates
+nothing.
+* **Each operand names a filesystem, not a path.** The basket is built at the root
+  of the operand's filesystem (the mount table's answer, or the `st_dev` walk behind
+  it); the operand need not exist, and two operands on one filesystem build one
+  basket, created and reported once.
+* **A correct basket is left alone.** `--init` on a filesystem that already has one
+  exits 0 without changes; an unsafe one — world-writable without the sticky bit,
+  owned by another uid, a symlink where the directory must be — is refused with the
+  FR-26 message (`unsafe trash directory …`) and left as it was: an unsafe basket is
+  for its owner to fix.
+* **`-v` reports what was created, nothing else** (`created '<path>'` per component).
+  A run that changed nothing says nothing, and the second run of any filesystem
+  never prints a line.
 
 ## Inspecting the basket
 
@@ -277,6 +307,7 @@ src/                 package main, flat by design (NFR-9)
   index.go           the metadata journal (FR-40..FR-44)
   fsck.go            --fsck: the check of FR-56 and its report
   fsckops.go         the journal reader and the compaction of FR-45
+  init.go            --init: the basket preparation of FR-57
   sys_linux.go       the raw syscalls, under the AC-24 guard
   sysnum_*.go        syscall numbers, one file per architecture
   *_test.go          tests, including the corpus loader and the deletion guard
@@ -291,9 +322,9 @@ docs/stage2.md       stage 2 breakdown, measurements, substage reports
 work/                local clone of coreutils, used as the behaviour reference
 ```
 
-Files appear with the stage that implements them (init.go is still to come), so no
-empty placeholders are carried ahead of time. Where a plan and the code disagree, the code is what is true: `docs/stage2.md`
-describes the tree as it is and marks the rest as a plan.
+Files appear with the stage that implements them, so no empty placeholders are
+carried ahead of time. Where a plan and the code disagree, the code is what is true:
+`docs/stage2.md` describes the tree as it is and marks the rest as a plan.
 
 ## Behaviour reference
 
