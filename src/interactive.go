@@ -1,7 +1,7 @@
 package main
 
 // The interactive options of rm: `-i`, `-I`, `-f` and `--interactive[=WHEN]`. Their
-// effects are one table (dev/stage2.md §2.3), measured field by field against rm 9.11,
+// effects are one table in this file, measured field by field against rm 9.11,
 // and the parts of it that are not a plain assignment live here: the answer of
 // `--interactive` to a value it does not know, and the list of values it does.
 //
@@ -38,7 +38,7 @@ func (o *options) setInteractive(value string, hasValue bool) error {
 	case "never", "no", "none":
 		// Only the mode: rm's case for RMI_NEVER does not touch ignore_missing_files,
 		// which is what keeps `--interactive=never missing` an error and `-f missing`
-		// not one (measured; dev/stage2.md §1 п. 1).
+		// not one (measured on rm 9.11).
 		o.interactive = interactiveNever
 		o.promptOnce = false
 	case "once":

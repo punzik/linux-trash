@@ -104,7 +104,7 @@ func removeMode(o *options, stdin io.Reader, stdout, stderr io.Writer) int {
 	// is the kind of run it is there to guard — a recursive one, or one with more than
 	// three operands. Before the loop, because "no" has to leave every operand alone,
 	// and after the check for missing operands, because rm answers `missing operand` to
-	// `trash -I -r` rather than asking about an empty list (dev/stage2.md §1 п. 2).
+	// `trash -I -r` rather than asking about an empty list.
 	if o.promptOnce && (o.recursive || len(o.operands) > 3) {
 		if code, proceed := s.onceQuestion(); !proceed {
 			return code

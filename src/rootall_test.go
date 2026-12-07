@@ -219,7 +219,7 @@ func writableMountPoint(t *testing.T) string {
 // `..` from the containing directory and so refused every operand one level inside a
 // mount point — round 2 of the 2d review, blocker finding 1, reproduced with
 // `trash --preserve-root=all -r /tmp/<dir>` against `rm`, which removes the same operand
-// without a word (measured: dev/stage2.md, the 2d measurements (§6), case 11).
+// without a word (measured on rm 9.11).
 func TestPreserveRootAllLooksInsideAMountPointComparesTheParent(t *testing.T) {
 	mount := writableMountPoint(t)
 

@@ -9,22 +9,19 @@ review log are the other files in dev/.
 
 ## Status
 
-Stage 3 of §15 is complete and gated (3f). The removal engine is from stage 1: an operand is
-classified by `lstat`, checked (filesystem root, pseudo-filesystems, baskets, mounted
+Stages 0–3 of §15 are complete and gated. The removal engine is from stage 1: an operand
+is classified by `lstat`, checked (filesystem root, pseudo-filesystems, baskets, mounted
 subtrees), and moved into `<fs-root>/.trash/<uid>/` by one
-`renameat2(RENAME_NOREPLACE)` with a journal record around it. Stage 2 added the rest
-of the `rm` option surface: `-f -i -I -r -R -d -v --`, `--interactive=MODE`,
-`--one-file-system`, `--allow-mounted-subtrees`, `--fail-fast`,
-`--preserve-root[=all]`, `--no-preserve-root`, `--dry-run`, `--help`, `--version` and
-the leading-hyphen hint.
+`renameat2(RENAME_NOREPLACE)` with a journal record around it. Stage 2 added the rest of
+the `rm` option surface: `-f -i -I -r -R -d -v --`, `--interactive=MODE`,
+`--one-file-system`, `--allow-mounted-subtrees`, `--fail-fast`, `--preserve-root[=all]`,
+`--no-preserve-root`, `--dry-run`, `--help`, `--version` and the leading-hyphen hint.
+Stage 3 added every basket mode: `--list`, `--restore`, `--purge`, `--fsck --compact`,
+`--init`.
 
-Stage 3 is complete: every basket mode has landed (`--list`, `--restore`, `--purge`,
-`--fsck --compact`, `--init`), and with it every option this build parses is
-implemented. The `not implemented at this build stage` report and the `--help` note
-that named the pending options are gone from the running program — the machinery
-behind them stays, derived from the parser's own list, for the day a build parses
-more than it runs (FR-30, NFR-4). What remains of the roadmap is stage 4: the
-hardening and delivery gate of §15.
+Stage 4 is in progress: 4a (crash test AC-14), 4c (AC-24 audit) and 4d (man pages, README)
+are closed; 4b (root-only) is deferred to stage 5; 4e (the final gate of the stage) is the
+next task, with no artifacts yet. See [stage4.md](stage4.md) and [handoff.md](handoff.md).
 
 ## Build and test
 
@@ -40,7 +37,7 @@ the container, so a destructive command in a run cannot reach the developer's fi
 (`AGENTS.md`, `dev/docker-gate.md`):
 
 ```sh
-docker build -t trash-gate:dev .
+scripts/gate.sh build
 bash scripts/gate.sh gate      # every step, one line per step, one verdict per check
 bash scripts/gate.sh ac15      # AC-15 alone: a million-file tree, measured
 bash scripts/gate.sh mutants   # the mutation matrix
@@ -52,7 +49,7 @@ quoted. The commands above the container are the ordinary Go ones and work on an
 machine with a Go toolchain.
 
 The corpus records the behaviour of the real `rm` (`scripts/baseline.sh`); its
-case count grows with the stages, so it is not quoted here. Regenerating it needs
+case count is not quoted here. Regenerating it needs
 GNU `rm`, an unprivileged user and
 `python3` for byte-exact names:
 
@@ -115,15 +112,32 @@ scripts/docrefs.py   checks that documents cite only code, paths and commits the
 testdata/rm-baseline the recorded reference behaviour (AC-3, FR-10)
 doc/trash.1         the man page, -roff; doc/trash.1.ru its Russian version
 dev/requirements.md specification
-dev/stage2.md       stage 2 breakdown, measurements, substage reports
+dev/deviations.md   differences from rm (X-1…X-26)
+dev/allowlist.md    where the code may delete files, and the guard rules
+dev/docker-gate.md  the gate: design, invariants, commands
+dev/stage4.md       stage 4 plan and the remaining 4e gate
+dev/handoff.md      current state and the next task
+dev/reviews.md      open review findings for the current stage
 work/                local clone of coreutils, used as the behaviour reference
 ```
 
 Files appear with the stage that implements them, so no empty placeholders are
-carried ahead of time. Where a plan and the code disagree, the code is what is true:
-`dev/stage2.md` describes the tree as it is and marks the rest as a plan.
+carried ahead of time. Where a plan and the code disagree, the code is what is true.
 
 ## Behaviour reference
+
+Interactive options are one table, measured against `rm` 9.11:
+
+| option | `interactive` | `ignore_missing_files` | `prompt_once` |
+| --- | --- | --- | --- |
+| `-f` | never | true | false |
+| `-i` | always | false | false |
+| `-I` | default | false | **true** |
+| `--interactive=never\|no\|none` | never | unchanged | false |
+| `--interactive=once` | default | false | true |
+| `--interactive=always\|yes`, `--interactive` without a value | always | false | false |
+
+`default` is rm's `RMI_SOMETIMES`; "once" is the separate `prompt_once` field.
 
 The basket directory `<filesystem-root>/.trash` is `1777` by requirement
 (FR-25: several users share one basket per filesystem, each with a private

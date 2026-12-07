@@ -266,10 +266,10 @@ func TestAC12RefusesUnsafeBasket(t *testing.T) {
 		// mapped uid is the caller's, chown to an unmapped one fails with EINVAL, and the
 		// setuid newuidmap path fails with EPERM on this kernel and runtime (kernel 6.18 +
 		// docker; a map write is only accepted from the process that made the namespace).
-		// The case belongs to the root-only suite of stage 4, where trashdir_test.go already
-		// sends every owner-mismatch case; the branch itself is pinned by the unit test
-		// below until then, and the record is in dev/handoff.md so stage 4 does not
-		// rediscover the wall.
+		// The case belongs to the root-only suite of stage 5, where trashdir_test.go
+		// already sends every owner-mismatch case; the branch itself is pinned by the
+		// unit test below until then, and the record is in dev/stage4.md (D4-2) and
+		// dev/handoff.md so stage 5 does not rediscover the wall.
 
 		t.Run("the uid directory is a symbolic link", func(t *testing.T) {
 			mnt := mountTmpfs(t, base, "unsafe-link")

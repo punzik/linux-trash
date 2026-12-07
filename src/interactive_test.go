@@ -12,13 +12,12 @@ import (
 // The interactive options of 2c: `--interactive[=WHEN]`, the three fields each occurrence
 // moves, the strict reading of WHEN, and the one-time question of `-I`.
 //
-// The measurements these tests restate are in dev/stage2.md §1 and the 2c block of §3, all
-// taken from rm 9.11 on this machine. Where a test disagrees with rm it says so and names
+// The measurements these tests restate were taken from rm 9.11. Where a test disagrees with rm it says so and names
 // the row of §11 that allows it; where it agrees, the comment names the measurement, because
 // a rule this fine-grained has to be traceable to the run of rm that produced it.
 
 func TestInteractiveWhenSetsTheThreeFields(t *testing.T) {
-	// The table of dev/stage2.md §2.3, which is rm.c's own list of what each option
+	// The table in interactive.go, which is rm.c's own list of what each option
 	// assigns. A field left out of an option's row is a field that option does not
 	// touch, and the two rows where that matters (`-f` before `--interactive=never`,
 	// `--interactive=never` before `-f`) are the ones an implementation that collapsed
@@ -207,7 +206,7 @@ func TestValueRefusalCarriesNoHyphenHintButOptionErrorsDo(t *testing.T) {
 
 func TestInteractiveOptionsDecideFieldByField(t *testing.T) {
 	// FR-3, the last occurrence wins — but per field, which is what rm's parser does and
-	// what the measurements in dev/stage2.md §3 pin. A single "interactive mode" field
+	// what the measurements of rm 9.11 pin. A single "interactive mode" field
 	// with last-wins would get every second row of this table wrong.
 	for _, tc := range []struct {
 		argv       []string
@@ -281,7 +280,7 @@ func TestIgnoreMissingFilesIsWhereFAndInteractiveMeet(t *testing.T) {
 	// code, because a build that merged the three fields into one would satisfy the parser
 	// table by accident and still answer the user wrongly here.
 	//
-	// Measured against rm 9.11 on the same argv, stdin /dev/null (dev/stage2.md §3): only
+	// Measured against rm 9.11 on the same argv, stdin /dev/null: only
 	// `-f` and `--interactive=never` keep the run silent with exit 0. `--interactive`
 	// without a value means `always` and clears the promise, so `-f --interactive missing`
 	// fails; `-I` clears it too, and order decides — `-f -I missing` fails, `-I -f missing`

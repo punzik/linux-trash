@@ -2,11 +2,9 @@
 """Check that documents do not cite code, files or commits that do not exist.
 
 Why this is a script and not a habit: the project rule "a document may not cite code that
-does not exist" was checked by eye for nine rounds and failed twice anyway — the handoff
-cited two test names that were invented (found in the 1d review), and dev/reviews.md has
-cited docsync_test.go since round 9 although no commit ever contained that file (erratum at
-the end of dev/reviews.md). A rule checked by eye is checked by memory, and memory is what
-produced the names.
+does not exist" was checked by eye and still failed — a handoff cited test names that were
+invented, and a journal cited a file no commit ever contained. A rule checked by eye is
+checked by memory, and memory is what produced the names.
 
 Contract, in one line: a cited name either resolves to something the repository has, or it
 is reported. Nothing here is "probably fine".

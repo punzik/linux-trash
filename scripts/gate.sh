@@ -54,7 +54,7 @@
 #
 # usage (host): scripts/gate.sh <command> [args]
 #   build              docker build the gate image (TRASH_GATE_IMAGE to override the tag)
-#   gate               the whole gate of dev/handoff.md §4, one summary at the end
+#   gate               the whole gate of dev/handoff.md §5, one summary at the end
 #   suite              gofmt, vet, build, go test -count=1
 #   test2              go test -count=2 and -count=2 -shuffle=on
 #   race               CC=clang go test -race -count=1

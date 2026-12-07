@@ -77,7 +77,7 @@ func newPreserveRootRefusal(arg string) *rootRefusal {
 
 // newPreserveAllRefusal is the mount-point pair of remove.c:510-516. The text is rm's and
 // so is the exit code: the branch returns RM_ERROR, which the measured run confirms is 1
-// (dev/stage2.md, the 2d measurements (§6), case 1), so unlike X-3 there is no difference
+// (measured on rm 9.11), so unlike X-3 there is no difference
 // recorded here — only the
 // nested case, which is X-4.
 func newPreserveAllRefusal(arg string) *rootRefusal {
@@ -138,7 +138,7 @@ func checkSlashFailsafe(arg string, ref *operandRef, pol checkPolicy) error {
 // Only a directory can be one, and only with -r. rm keeps this check inside the recursive
 // branch of its directory case (remove.c:462-520), so `rm --preserve-root=all <dir>`
 // answers "Is a directory" and `rm --preserve-root=all <file>` removes the file without
-// saying anything about devices (measured: dev/stage2.md, the 2d measurements (§6), cases
+// saying anything about devices (measured on rm 9.11, cases
 // 4 and 5). A symlink is neither a
 // directory nor anything rm looks at, so it is out for the same reason.
 //

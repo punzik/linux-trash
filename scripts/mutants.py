@@ -121,8 +121,8 @@ MUTANTS = [
      "\t\treturn fmt.Sprintf(\"Try '%s %s' to remove the file %s.\",\n\t\t\tprogName, quoteShellCommand(arg), quoteName(arg))", ""),
 
 # The 2d ledger, in the order the 2d report lists it: `2d-m1` is the report's m1, and
-# so on to `2d-m24`. The report's table in dev/stage2.md keeps the same numbering, so a
-# finding in dev/reviews.md can be followed from either name. These rows exist because
+# so on to `2d-m24`. Rows keep the stage-based numbering of the old plans so a report
+# can still be followed from either name. These rows exist because
 # 2d's own ledger was first a script under gitignored work/ — a report that cites a
 # command the repository cannot run is a claim, not evidence.
 
