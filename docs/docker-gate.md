@@ -25,7 +25,7 @@ root внутри контейнера не страшно;
 ```
 scripts/gate.sh build                 # собрать образ
 scripts/gate.sh gate                  # весь список гейта, в конце сводка
-scripts/gate.sh suite | test2 | race | corpus | retry | baseline | portbuild | docrefs | nfr9 | hygiene | disk
+scripts/gate.sh suite | test2 | race | corpus | retry | crash | baseline | portbuild | docrefs | dupecomments | nfr9 | hygiene | disk | ac15
 scripts/gate.sh mutants [имена...]    # матрица
 scripts/gate.sh shell | run CMD       # интерактив / произвольная команда внутри
 ```
