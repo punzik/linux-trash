@@ -35,6 +35,7 @@ func TestCheckOptionConflicts(t *testing.T) {
 		// FR-2b: removal behaviour cannot be mixed with a mode.
 		{"list+-r", []string{"--list", "-r"}, "option --list cannot be combined with -r"},
 		{"restore+-d", []string{"--restore", "-d"}, "option --restore cannot be combined with -d"},
+		{"restore+-r", []string{"--restore", "-r"}, "option --restore cannot be combined with -r"},
 		{"purge+-i", []string{"--purge", "-i"}, "option --purge cannot be combined with -i"},
 		{"fsck+-I", []string{"--fsck", "-I"}, "option --fsck cannot be combined with -I"},
 		{"init+--interactive", []string{"--init", "--interactive"}, "option --init cannot be combined with --interactive"},

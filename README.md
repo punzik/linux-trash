@@ -16,7 +16,7 @@ Approved): requirements `FR-*`, non-functional `NFR-*`, acceptance criteria
 
 ## Status
 
-Stage 3 of §15 is in progress. The removal engine is from stage 1: an operand is
+Stage 3 of §15 is complete and gated (3f). The removal engine is from stage 1: an operand is
 classified by `lstat`, checked (filesystem root, pseudo-filesystems, baskets, mounted
 subtrees), and moved into `<fs-root>/.trash/<uid>/` by one
 `renameat2(RENAME_NOREPLACE)` with a journal record around it. Stage 2 added the rest

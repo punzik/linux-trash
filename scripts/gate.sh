@@ -69,7 +69,7 @@
 #   mutants [names...] scripts/mutants.py; --affected=<git range> runs the rows of the
 #                      changed files only, and says so in its header
 #   ac15               AC-15: a million-file tree moved by one rename, counted under strace
-#   disk               measure fsync where AC-18 looks for it
+#   disk               measure fsync where AC-18 looks for it, and the NFR-2 per-operand move
 #   shell              interactive shell in the copied tree (no hygiene check: it has no end)
 #   run CMD            any other command, with the tree copied first
 #
@@ -958,7 +958,7 @@ _this_corpus() {
 
 _this_disk() {
 	python3 - "${1:-/srv/np}" <<'PY' || exit 1
-import os, shutil, sys, time
+import os, shutil, subprocess, sys, time
 root = sys.argv[1]
 if not os.path.isdir(root):
     print(f"{root}: not present; the collision window has no filesystem to be observed on")
@@ -976,6 +976,41 @@ try:
             os.fsync(f.fileno())
             samples.append((time.time() - start) * 1e6)
         os.remove(path)
+
+    # The NFR-2 per-operand half (the 2f tail, closed in 3f): what one operand costs on
+    # the same disk the fsync numbers come from. One run with many operands amortises
+    # the program start and the journal open over the operands, and that amortised cost
+    # is what "under 20 ms per operand on HDD" is about. The first run is the warmup:
+    # it creates the basket and the journal every later run finds ready. TRASH_DIRNAME
+    # keeps the probe's basket its own directory, so the cleanup removes exactly what
+    # the probe created and hygiene sees nothing.
+    bin_path = os.path.join(d, "trash-bin")
+    subprocess.run(["go", "build", "-o", bin_path, "/work/trash/src"], check=True)
+    wd = os.path.join(root, "gate-move-probe")
+    basket = os.path.join(root, "gate-move-probe-trash")
+    n = 200
+    env = dict(os.environ, TRASH_DIRNAME=os.path.basename(basket))
+    try:
+        os.makedirs(wd)
+        names = []
+        for i in range(n + 1):
+            p = os.path.join(wd, "operand-%03d" % i)
+            with open(p, "wb") as f:
+                f.write(b"probe" * 200)
+            names.append(p)
+        r = subprocess.run([bin_path, names[0]], capture_output=True, env=env)
+        if r.returncode != 0:
+            print("warmup move failed: " + r.stderr.decode(errors="replace"), file=sys.stderr)
+            sys.exit(1)
+        start = time.time()
+        r = subprocess.run([bin_path] + names[1:], capture_output=True, env=env)
+        elapsed = time.time() - start
+        if r.returncode != 0:
+            print("move probe failed: " + r.stderr.decode(errors="replace"), file=sys.stderr)
+            sys.exit(1)
+    finally:
+        shutil.rmtree(wd, ignore_errors=True)
+        shutil.rmtree(basket, ignore_errors=True)
 finally:
     # The probe directory is the subject's own dirt: leaving it in /srv/np would be the sort
     # of residue the hygiene line exists to catch.
@@ -983,6 +1018,8 @@ finally:
 samples.sort()
 median = samples[len(samples) // 2]
 print(f"{root}: median fsync {median:.0f} us; TestCollisionRetryTakesTheNextSuffix needs >= 200 us")
+per_operand = elapsed * 1e3 / n
+print(f"{root}: single-operand move {per_operand:.1f} ms amortised over {n} operands in one run (NFR-2: under 20 ms on HDD); the run itself took {elapsed * 1e3:.0f} ms")
 PY
 }
 
