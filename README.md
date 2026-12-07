@@ -60,6 +60,27 @@ recover the name, map each escape in `U+0080..U+00FF` back to one byte. The same
 byte is a path to somewhere else. The remaining fields (`utc`, `type`, `mode`, `err`) are
 written by this program from a fixed alphabet, so they arrive as plain ASCII.
 
+## Quick start
+
+The basket appears on the first move, at the root of the operand's filesystem
+— provided that root is writable by the caller. On a stock system `/` is
+root-owned, so the first move is refused with the FR-28 message
+(`cannot create '/.trash': Permission denied (create it as root: trash --init /)`);
+run `sudo trash --init /` once, or work on a mount the caller can write.
+
+```sh
+go build -o trash ./src                  # or copy a built binary onto your PATH
+sudo trash --init /                      # once per filesystem, as root
+trash notes.txt                          # notes.txt moves to <fs-root>/.trash/<uid>/
+trash --list                             # the listing names the id of every entry
+trash --restore 261204130842-notes.txt   # back to where it came from
+```
+
+`--init` creates the basket the requirements name (`1777 root:root`, FR-57);
+a move never needs it on a filesystem whose root the caller can write. The
+full option surface is `rm`'s plus the extensions `--help` lists; the
+differences are the §11 table below.
+
 ## Bringing an object back
 
 `--restore` takes an object out of the basket and puts it back where its record says it
@@ -221,6 +242,102 @@ The rules worth knowing before you rely on it:
   cannot be purged does not stop the others, and the exit code says that not everything
   asked for was done.
 
+## Migrating from `rm`
+
+The option names and the everyday exit codes are `rm`'s, so a script that
+checks `$?` keeps working in the everyday case — but "everyday" does real
+work here: the §11 table below lists the rows that change the exit code or
+whether an operand is accepted at all (X-3, X-4, X-12, X-13, X-18, X-19, X-21,
+X-25, X-26), and `trash` refuses abbreviated long options where GNU accepts
+them (X-25). Check §11 before switching a script. What changes first is the
+meaning of the operation: `trash` moves, it does not delete. Three
+consequences to weigh before `alias rm=trash`:
+
+* **Disk space is not freed.** The object sits in the basket until `--purge`
+  removes it. A script that cleans a scratch directory to reclaim space now has
+  a two-step contract.
+* **Recoverability is not a guarantee scripts can rely on.** Tools that delete
+  secrets, session tokens or temporary keys rely on "gone means unrecoverable".
+  Under `trash` the data is recoverable until purge — a feature for a human,
+  a bug for them.
+* **Messages differ.** `cannot move` where `rm` says `cannot remove`, quoting
+  with C-locale semantics (X-9), and the rest of the §11 table — anything that
+  greps `rm`'s output sees different text.
+
+An alias is right for an interactive shell, where recoverability is exactly
+what you want, and wrong for scripts and cron: aliases do not reach them
+(non-interactive shells do not expand them), so the alias splits behaviour —
+your interactive `rm` moves, your scripts' `rm` deletes — unless that split is
+intended. When a script must really delete, `trash --purge` is the explicit
+two-step, and the honest choice is to keep `rm` there.
+
+## A cleanup policy
+
+The basket grows until something purges it. A policy is a cron job or a systemd
+timer; the implementation is outside this program's scope (Q-6), the shape is:
+
+```ini
+# ~/.config/systemd/user/trash-purge.service
+[Unit]
+Description=Purge trash entries older than 30 days
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/trash --purge --older-than=30d -f
+```
+
+```ini
+# ~/.config/systemd/user/trash-purge.timer
+[Unit]
+Description=Purge trash older than 30 days, weekly
+
+[Timer]
+OnCalendar=weekly
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+```sh
+systemctl --user enable --now trash-purge.timer
+```
+
+`-f` is there because the purge question needs a terminal and a timer has
+neither: `-f` is the answer "yes" written into the policy (D3-23). The policy
+decides what "old" means; `--older-than` judges the journal, not the file
+(D3-26). To see what such a policy would take before enabling it:
+
+```sh
+trash --list --state=trashed    # the live entries, with their ids
+trash --list --state=missing    # records whose objects are already gone
+```
+
+`--state` takes the journal states (`staged`, `trashed`, `restored`, `purged`,
+`error`) and the two verdicts `--list` reports (`missing`, `orphan`).
+
+## tmpfs and `vfat`/`exfat`
+
+Two filesystem kinds where the basket behaves differently, and both are
+accepted:
+
+* **tmpfs** is an ordinary filesystem (A-4): a basket on `/tmp` or `/dev/shm`
+  is allowed. Its contents live as long as the mount does — a reboot wipes the
+  basket and its journal, and an object moved there is gone for good at the
+  reboot, not stored. Move on a disk-backed filesystem when recovery matters.
+* **`vfat`/`exfat`** are supported with limits (§9). They have no sticky bit,
+  so the basket cannot be made world-writable-with-restriction and the run
+  says so once: `trash: warning: '<path>': filesystem 'vfat' does not support
+  the sticky bit`. Names the filesystem cannot represent — a symlink, a fifo,
+  a socket, a device node — get an ordinary OS error (FR-33), and the object
+  stays where it was. The §8 row for `vfat` is specification text, not a
+  measurement artifact: this machine's only `vfat` mount is `/boot`, and it is
+  root-only (`drwx------ root root`, `fmask=0077`), so a non-root run cannot
+  create `/boot/.trash`, and root runs are deferred to stage 5 (D4-2) — no
+  live vfat move has been measured. What is established: the sticky-magic
+  mapping behind the warning (`TestStickyBitUnsupported`) and the warning's
+  code path.
+
 ## Build and test
 
 ```sh
@@ -317,6 +434,7 @@ scripts/mutants.py   mutation runner: copies the tree to /tmp, mutates the copy,
 scripts/docrefs.py   checks that documents cite only code, paths and commits the
                      repository has
 testdata/rm-baseline the recorded reference behaviour (AC-3, FR-10)
+doc/trash.1         the man page, -roff; doc/trash.1.ru its Russian version
 docs/requirements.md specification
 docs/stage2.md       stage 2 breakdown, measurements, substage reports
 work/                local clone of coreutils, used as the behaviour reference
