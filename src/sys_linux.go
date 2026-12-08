@@ -94,9 +94,30 @@ func openatPathNoFollow(dirFD int, name string) (int, error) {
 	return syscall.Openat(dirFD, name, oPath|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 }
 
-// mkdiratMode creates a directory relative to dirFD. The mode is passed
-// explicitly, but the kernel applies the process umask to it, so callers that
-// need an exact mode follow up with fchmod (FR-25).
+// mkdiratModeExact creates a directory with exactly mode, whatever the process umask
+// is. mkdirat applies the umask, and FR-25's modes are promises: under a strict mask
+// the basket would be created 0000 — not merely wrong but unopenable, so the run could
+// not even check it, and the directory it left behind would be refused by every later
+// run.
+//
+// The umask is cleared for the one call rather than chmod-ing the name afterwards: a
+// name resolved twice is what FR-27 and NFR-3 forbid, and the parent of ".trash" is the
+// filesystem root, which carries no invariant that would keep another user from
+// replacing the name between the mkdir and a chmod. The window this opens is the
+// process umask for the length of one syscall, and no other goroutine of this program
+// creates files: the signal watcher and the question reader only wait on channels and
+// stdin.
+func mkdiratModeExact(dirFD int, name string, mode uint32) error {
+	old := syscall.Umask(0)
+	err := mkdiratMode(dirFD, name, mode)
+	syscall.Umask(old)
+	return err
+}
+
+// mkdiratMode creates a directory relative to dirFD and lets the kernel apply the
+// process umask to the mode. It is the primitive mkdiratModeExact is built on and what
+// the tests use to show the mask really does weaken a bare mkdir; the product creates
+// baskets through mkdiratModeExact.
 func mkdiratMode(dirFD int, name string, mode uint32) error {
 	p, err := syscall.BytePtrFromString(name)
 	if err != nil {

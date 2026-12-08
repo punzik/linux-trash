@@ -96,6 +96,16 @@ MUTANTS = [
     ("M117-question-accepts-an-answer-that-raced-the-signal", "src/prompt.go",
      '\tselect {\n\tcase <-p.stop:\n\t\treturn false\n\tdefault:\n\t}\n\treturn yesnoLine(line)',
      '\treturn yesnoLine(line)', ""),
+    # FR-25: mkdir applies the umask, and a strict mask creates a directory that cannot
+    # be opened. Creating the basket under the umask makes the run refuse the directory
+    # it just made and leave it behind, so every later run refuses it too.
+    ("M118-basket-created-under-the-umask", "src/trashdir.go",
+     '\t\tmkErr := mkdiratModeExact(dirFD, name, createMode)',
+     '\t\tmkErr := mkdiratMode(dirFD, name, createMode)', ""),
+    # The umbrella: clearing the umask for one mkdirat is only safe if it is restored.
+    ("M119-mkdirat-exact-leaks-the-cleared-umask", "src/sys_linux.go",
+     '\tsyscall.Umask(old)\n\treturn err',
+     '\t_ = old\n\treturn err', ""),
     ("M13-fixture-returns-shared-root", "src/move_test.go",
      "\t\treturn sub\n", "\t\treturn cand\n", ""),
     ("M14-fixture-leaves-its-dir", "src/move_test.go",
