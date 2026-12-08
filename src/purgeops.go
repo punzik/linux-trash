@@ -21,13 +21,15 @@ package main
 // What the removal is relative to: the descriptor of the per-user directory this run opened,
 // never a path. The id comes from the record and has passed usableObjectID in readIndex, so
 // it is one name component with no separator (§3c), and every child of a tree is resolved
-// relative to a descriptor opened with O_NOFOLLOW — a symbolic link is removed as a link and
-// never followed, so nothing inside a tree can redirect the removal outside the basket
-// (D3-27).
+// relative to a descriptor opened with O_NOFOLLOW. Links are never followed, and mount
+// boundaries are checked on the actual descriptors before and during deletion (FR-55a).
 
 import (
 	"bytes"
 	"fmt"
+	"os"
+	"strconv"
+	"strings"
 	"syscall"
 )
 
@@ -51,8 +53,14 @@ func purgeOne(it purgeItem, dirs *trashDirs, journal *indexJournal) error {
 
 	if !it.present {
 		// D3-25: the object is already gone and the record is what is being removed. Nothing
-		// is unlinked, so there is nothing to flush, and the only thing that can fail here is
-		// the journal itself.
+		// is unlinked, so there is nothing to flush. Recheck after confirmation:
+		// a name that appeared was not covered by the original selection.
+		if _, err := fstatAt(dirs.uidFD, id); err != syscall.ENOENT {
+			if err == nil {
+				return &purgeFailure{id: id, reason: "object appeared after selection; run purge again"}
+			}
+			return &purgeFailure{id: id, reason: fmt.Sprintf("cannot verify that the object is missing: %v", err)}
+		}
 		if err := journal.journalCommitted(rec, statePurged); err != nil {
 			return fmt.Errorf("cannot record the purge of %s: %w", quoteName(id), err)
 		}
@@ -79,84 +87,99 @@ func purgeOne(it purgeItem, dirs *trashDirs, journal *indexJournal) error {
 	return nil
 }
 
-// removeBasketObject removes one object from the basket directory. A directory is a tree
-// that `-r` moved in with a single rename (FR-35), so it is taken apart bottom-up; every
-// other kind of object is one name and one call (D3-27).
+// removeBasketObject first walks the whole object without writing. Then it walks
+// again, checking each newly opened descriptor, not trusting the earlier scan.
 func removeBasketObject(dirFD int, name string) error {
-	st, err := fstatAt(dirFD, name)
+	mount, err := purgeMountID(dirFD)
 	if err != nil {
+		return fmt.Errorf("cannot verify the basket mount: %w", err)
+	}
+	if err := walkPurgeObject(dirFD, name, name, mount, false); err != nil {
 		return err
 	}
-	if st.Mode&syscall.S_IFMT == syscall.S_IFDIR {
-		return removeBasketTree(dirFD, name)
-	}
-	return unlinkNameFD(dirFD, name)
+	return walkPurgeObject(dirFD, name, name, mount, true)
 }
 
-// removeBasketTree removes a directory object and everything under it.
-//
-// The walk cannot leave the basket, and that is a property of the descriptors rather than of
-// care taken on the way: the object is opened relative to the directory this run holds, each
-// child is opened relative to its own parent descriptor with O_NOFOLLOW, a symbolic link is
-// never opened as a directory (it is removed as the link it is), and `.` and `..` are skipped
-// by name — the kernel does not emit them in getdents, and a name-based rule does not depend
-// on what the filesystem chose to fill in (the same reason scanDirents skips them by name).
-//
-// A failure part-way leaves the object where it is and reports where it stopped: a tree that
-// is half gone is not a tree that was purged, and the journal is not told otherwise.
-func removeBasketTree(dirFD int, name string) error {
-	fd, err := openatDir(dirFD, name, true)
+// Linux exposes the mount of the opened object in fdinfo (since 3.15). Unlike
+// st_dev, mnt_id distinguishes bind mounts of the same filesystem. Mountinfo
+// path matching, including TRASH_MOUNTINFO, is not used for this check.
+func purgeMountID(fd int) (uint64, error) {
+	data, err := os.ReadFile("/proc/self/fdinfo/" + strconv.Itoa(fd))
 	if err != nil {
-		return err
+		return 0, err
+	}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if value, ok := strings.CutPrefix(line, "mnt_id:"); ok {
+			if id, err := strconv.ParseUint(strings.TrimSpace(value), 10, 64); err == nil && id != 0 {
+				return id, nil
+			}
+			break
+		}
+	}
+	return 0, fmt.Errorf("no valid mount ID in descriptor %d", fd)
+}
+
+func walkPurgeObject(dirFD int, name, path string, mount uint64, removing bool) error {
+	fd, err := openatPathNoFollow(dirFD, name)
+	if err != nil {
+		return fmt.Errorf("%s: %w", quoteName(path), err)
 	}
 	defer closeFD(fd)
 
+	id, err := purgeMountID(fd)
+	if err != nil {
+		return fmt.Errorf("%s: cannot verify mount boundary: %w", quoteName(path), err)
+	}
+	if id != mount {
+		return fmt.Errorf("%s: refusing to cross a mount boundary", quoteName(path))
+	}
+	st, err := fstatFD(fd)
+	if err != nil {
+		return fmt.Errorf("%s: %w", quoteName(path), err)
+	}
+	if st.Mode&syscall.S_IFMT == syscall.S_IFDIR {
+		return walkPurgeDirectory(dirFD, fd, name, path, mount, removing)
+	}
+	if removing {
+		// unlinkat does not follow a link or remove a mounted entry, even if
+		// the name changes between the descriptor check and the unlink.
+		if err := unlinkNameFD(dirFD, name); err != nil {
+			return fmt.Errorf("%s: %w", quoteName(path), err)
+		}
+	}
+	return nil
+}
+
+func walkPurgeDirectory(dirFD, pathFD int, name, path string, mount uint64, removing bool) error {
+	// Open the directory we already verified, not the name in its parent again.
+	fd, err := openatDir(pathFD, ".", true)
+	if err != nil {
+		return fmt.Errorf("%s: %w", quoteName(path), err)
+	}
+	defer closeFD(fd)
 	entries, err := readBasketEntries(fd)
 	if err != nil {
-		return err
+		return fmt.Errorf("%s: %w", quoteName(path), err)
 	}
-	for _, e := range entries {
-		isDir := e.dir
-		if !e.known {
-			// A filesystem that does not fill d_type in (DT_UNKNOWN): the type is asked of
-			// the entry itself rather than guessed from the name, because guessing would
-			// unlink a directory as a name and answer EISDIR, or recurse into a link.
-			st, serr := fstatAt(fd, e.name)
-			if serr != nil {
-				return serr
-			}
-			isDir = st.Mode&syscall.S_IFMT == syscall.S_IFDIR
-		}
-		if isDir {
-			if err := removeBasketTree(fd, e.name); err != nil {
-				return err
-			}
-			continue
-		}
-		if err := unlinkNameFD(fd, e.name); err != nil {
+	for _, child := range entries {
+		if err := walkPurgeObject(fd, child, path+"/"+child, mount, removing); err != nil {
 			return err
 		}
 	}
-	// The directory itself goes last, and the kernel refuses unless it is empty: a child that
-	// could not be removed is a reason for this call to fail rather than a reason to look
-	// away. ENOTEMPTY here would mean the walk above left something behind.
-	return removeEmptyDirFD(dirFD, name)
-}
-
-// basketEntry is one name in a directory, with the type the filesystem reported and whether
-// it reported one at all.
-type basketEntry struct {
-	name  string
-	dir   bool
-	known bool
+	if removing {
+		if err := removeEmptyDirFD(dirFD, name); err != nil {
+			return fmt.Errorf("%s: %w", quoteName(path), err)
+		}
+	}
+	return nil
 }
 
 // readBasketEntries lists one directory level. It is the read half of the tree walk and it
 // stops rather than guessing: a record that cannot be interpreted ends the listing with an
 // error, because the alternative is a removal that reports success over contents it never
 // looked at.
-func readBasketEntries(dirFD int) ([]basketEntry, error) {
-	var out []basketEntry
+func readBasketEntries(dirFD int) ([]string, error) {
+	var out []string
 	buf := make([]byte, 4096)
 	for {
 		n, err := syscall.Getdents(dirFD, buf)
@@ -184,12 +207,7 @@ func readBasketEntries(dirFD int) ([]basketEntry, error) {
 			}
 			name := string(record)
 			if name != "" && name != "." && name != ".." {
-				typ := rest[dirent64Type]
-				out = append(out, basketEntry{
-					name:  name,
-					dir:   typ == syscall.DT_DIR,
-					known: typ != syscall.DT_UNKNOWN,
-				})
+				out = append(out, name)
 			}
 			rest = rest[recLen:]
 		}

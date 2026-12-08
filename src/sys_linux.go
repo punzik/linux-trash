@@ -22,6 +22,8 @@ import (
 
 // Kernel constants that the syscall package does not export.
 const (
+	// oPath opens a reference to the name without opening its data or device.
+	oPath = 0x200000
 	// atFDCWD is AT_FDCWD: "resolve relative names from the working directory".
 	atFDCWD = -0x64
 	// atEaccess is AT_EACCESS, required by the write-protected check of FR-13.
@@ -81,6 +83,12 @@ func openatDir(dirFD int, name string, noFollow bool) (int, error) {
 		return -1, errno
 	}
 	return int(fd), nil
+}
+
+// openatPathNoFollow pins the resolved object, including a symlink itself, for
+// the purge mount check. It can inspect a FIFO or device without activating it.
+func openatPathNoFollow(dirFD int, name string) (int, error) {
+	return syscall.Openat(dirFD, name, oPath|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 }
 
 // mkdiratMode creates a directory relative to dirFD. The mode is passed

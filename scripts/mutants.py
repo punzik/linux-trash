@@ -536,19 +536,17 @@ MUTANTS = [
     ("M82-purge-reads-the-hours-as-minutes", "src/purge.go",
      "\tcase 'h':\n\t\td := d * time.Hour",
      "\tcase 'h':\n\t\td := d * time.Minute", ""),
-    # D3-27: the walk decides per child what it is, and the type the filesystem reported is
-    # what it decides with. Trusting nothing here unlinks a subdirectory as a name and answers
-    # EISDIR, which leaves the tree half gone and the journal saying it is in the basket.
+    # D3-27: treating a directory as a leaf leaves the tree behind.
     ("M83-purge-walks-a-tree-ignoring-the-type-it-read", "src/purgeops.go",
-     '\t\tisDir := e.dir',
-     '\t\tisDir := false', ""),
+     'if st.Mode&syscall.S_IFMT == syscall.S_IFDIR {',
+     'if st.Mode&syscall.S_IFMT == syscall.S_IFREG {', ""),
     # The two primitives are not interchangeable: unlinkat with flags 0 removes a name and
     # answers EISDIR on a directory, AT_REMOVEDIR removes an empty directory. Swapping the
     # last call of the walk is the whole difference between a tree taken apart and a tree
     # reported as removed with its contents still there.
     ("M84-purge-removes-the-tree-root-with-the-wrong-flag", "src/purgeops.go",
-     '\treturn removeEmptyDirFD(dirFD, name)',
-     '\treturn unlinkNameFD(dirFD, name)', ""),
+     'if err := removeEmptyDirFD(dirFD, name); err != nil {',
+     'if err := unlinkNameFD(dirFD, name); err != nil {', ""),
     # D3-17's shape, inherited from --restore: the user who named three objects gets three
     # answers, and the ones that cannot be honoured are the reason for the exit code.
     ("M85-purge-forgets-the-ids-it-could-not-find", "src/purge.go",

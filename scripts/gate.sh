@@ -674,7 +674,7 @@ _inside_step() {
 		test2) _this_test2 ;;
 		race) CC=clang go test -race -count=1 ./src/ ;;
 		corpus) _this_corpus ;;
-		retry) _this_retry ;;
+		retry) _require_test_pass TestCollisionRetryTakesTheNextSuffix ;;
 		crash) _this_crash ;;
 		baseline) _this_baseline ;;
 		portbuild) bash scripts/portbuild.sh ;;
@@ -723,6 +723,7 @@ _this_suite() {
 	_check "go vet ./src" go vet ./src || st=1
 	_check "go build -o trash ./src" go build -o trash ./src || st=1
 	_check "go test ./src/ -count=1" go test ./src/ -count=1 || st=1
+	_check "AC-21a live mount boundary" _require_test_pass TestAC21aPurgeRefusesMountBoundaries || st=1
 	return $st
 }
 
@@ -960,16 +961,16 @@ _this_crash() {
 	return "$rc"
 }
 
-_this_retry() {
-	local out
+_require_test_pass() {
+	local test=$1 out
 	out=$(mktemp /scratch/gate-output.XXXXXXXX) || return 1
-	if ! go test ./src/ -run '^TestCollisionRetryTakesTheNextSuffix$' -count=1 -v >"$out" 2>&1; then
+	if ! go test ./src/ -run "^${test}$" -count=1 -v >"$out" 2>&1; then
 		cat "$out"
 		return 1
 	fi
 	cat "$out" || return 1
-	grep -q '^--- PASS: TestCollisionRetryTakesTheNextSuffix ' "$out" || {
-		echo 'retry: the collision test did not pass (skipped or missing)' >&2
+	grep -q "^--- PASS: ${test} " "$out" || {
+		echo "gate: $test did not pass (skipped or missing)" >&2
 		return 1
 	}
 }

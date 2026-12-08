@@ -184,7 +184,11 @@ Use \fB\-f\fR to skip confirmation. Without it, purge refuses to run when
 standard input is not a terminal.
 .PP
 Directories are deleted with their contents. Symbolic links are removed
-without following them. An error can leave a partially deleted directory.
+without following them. An object that is or contains a mount point,
+including a bind mount, is refused before deletion. Purge also refuses
+an object if it cannot verify mount boundaries through /proc/self/fdinfo.
+A mount that appears during purge is not traversed. An error during
+deletion can leave a partially deleted directory.
 If a file is gone but the journal cannot be updated, run \fB\-\-fsck\fR
 to check the trash.
 .SH "CHECKING THE TRASH"

@@ -106,6 +106,31 @@ func TestPurgeOfAMissingObjectClosesTheRecord(t *testing.T) {
 	}
 }
 
+func TestPurgeDoesNotSettleAStaleMissingSelection(t *testing.T) {
+	s := newListScratch(t)
+	writeFile(t, filepath.Join(s.x, "present"))
+	moveTo(t, s.x, "present")
+	id := listIDFor(t, s.x, "present")
+	rec := lastRecord(t, s.uidDir, id)
+	fd := openPathForIndex(t, s.uidDir)
+	journal, err := openIndex(fd, os.Getuid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The selection said absent, but the currently visible basket is not empty.
+	err = purgeOne(purgeItem{rec: rec, present: false}, &trashDirs{uidFD: fd}, journal)
+	journal.close()
+	if err == nil || !strings.Contains(err.Error(), "object appeared after selection") {
+		t.Errorf("stale selection was not refused: %v", err)
+	}
+	if rec := lastRecord(t, s.uidDir, id); rec.State != stateTrashed {
+		t.Errorf("live object record changed to %q", rec.State)
+	}
+	if _, err := os.Stat(filepath.Join(s.uidDir, id)); err != nil {
+		t.Errorf("live object changed: %v", err)
+	}
+}
+
 // TestPurgeRefusesARecordThatIsNotATrash is the state gate of §3c: only `trashed` is an object
 // in the basket, and every other state is answered with the reason the record is not a purge
 // instruction. Acting on the strength of a record that describes something else is how a damaged
