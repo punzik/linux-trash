@@ -59,10 +59,10 @@
 #   test2              go test -count=2 and -count=2 -shuffle=on
 #   race               CC=clang go test -race -count=1
 #   corpus             go test -run TestAC3ParityCorpus -v -count=1
-#   retry              the collision-window test alone, PASS or SKIP with its reason
+#   retry              the collision-window test alone; a skip is red
 #   crash              the AC-14 SIGKILL test alone; a skip is red, because inside the
 #                      gate /srv/data is a disk and the crash window must exist there
-#   baseline           re-record into /scratch/golden, report drift, touch no golden file
+#   baseline           re-record in fresh /scratch, report drift, touch no golden file
 #   portbuild          scripts/portbuild.sh
 #   docrefs            scripts/docrefs.py
 #   dupecomments       scripts/dupecomments.sh (a comment paragraph pasted twice)
@@ -89,12 +89,16 @@
 set -u
 
 IMAGE=${TRASH_GATE_IMAGE:-trash-gate:dev}
-repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P) || exit 1
 # The repository is the only host path this script ever mounts, and it is derived from where the
 # script itself lives. Derived paths deserve a check before they reach a `-v`: a copy of this file
 # run from, say, /tmp resolves `..` to `/`, and the gate would have mounted the host's root
 # read-only into the container — read-only is still not the statement "only the repository is
 # mounted" that the documentation makes. Anything that is not a trash checkout stops here.
+if [[ $repo == *','* || $repo == *'"'* || $repo == *$'\n'* ]]; then
+	echo 'gate: checkout path cannot be passed safely to Docker --mount' >&2
+	exit 1
+fi
 if [ ! -d "$repo/src" ] || [ ! -f "$repo/scripts/gate.sh" ]; then
 	echo "gate: $repo is not this project's checkout (expected a src/ directory and scripts/gate.sh)" >&2
 	echo "gate: the only host path the gate mounts is the repository; run the script from inside it" >&2
@@ -165,24 +169,26 @@ check_volume_name() {
 	fi
 }
 
-# A volume docker creates inherits the ownership of the directory it replaces; the volumes are
-# created once and never re-created, since the suite is not root and must be able to write.
-# A per-run volume carries the run label: ownership by name is not ownership, and the reaper
-# below acts only on what this script labeled (see gate_reap_orphans).
+# type=volume is not enough: a named local volume can itself bind a host path.
 ensure_volume() {
-	local vol=$1 label=${2:-}
-	if ! docker volume inspect "$vol" >/dev/null 2>&1; then
-		if [ -n "$label" ]; then
-			docker volume create --label "$GATE_LABEL=$label" --label "$GATE_OWNER=$gate_owner" "$vol" >/dev/null || {
-				echo "gate: cannot create the volume $vol" >&2
-				exit 1
-			}
-		else
-			docker volume create "$vol" >/dev/null || {
-				echo "gate: cannot create the volume $vol" >&2
-				exit 1
-			}
+	local vol=$1 label=${2:-} actual
+	if [ -n "$label" ]; then
+		if docker volume inspect "$vol" >/dev/null 2>&1; then
+			echo "gate: fresh scratch volume already exists: $vol" >&2
+			return 1
 		fi
+		docker volume create --driver local --label "$GATE_LABEL=$label" --label "$GATE_OWNER=$gate_owner" "$vol" >/dev/null || return 1
+	elif ! docker volume inspect "$vol" >/dev/null 2>&1; then
+		docker volume create --driver local "$vol" >/dev/null || return 1
+	fi
+	actual=$(docker volume inspect --format '{{.Driver}}:{{.Scope}}:{{len .Options}}' "$vol") || return 1
+	if [ "$actual" != local:local:0 ]; then
+		echo "gate: $vol is not a plain local Docker volume" >&2
+		return 1
+	fi
+	if [ -n "$label" ]; then
+		actual=$(docker volume inspect --format "{{index .Labels \"$GATE_LABEL\"}}:{{index .Labels \"$GATE_OWNER\"}}" "$vol") || return 1
+		[ "$actual" = "$label:$gate_owner" ] || return 1
 	fi
 }
 
@@ -402,9 +408,13 @@ gate_reap_orphans() {
 # The endpoint is therefore asked once, and everything past it assumes a local daemon.
 gate_daemon_is_local() {
 	local host
-	host=$(docker context inspect -f '{{.Endpoints.docker.Host}}' 2>/dev/null) || return 1
+	if [ -n "${DOCKER_CONTEXT:-}" ] || [ -z "${DOCKER_HOST:-}" ]; then
+		host=$(docker context inspect -f '{{.Endpoints.docker.Host}}' 2>/dev/null) || return 1
+	else
+		host=$DOCKER_HOST
+	fi
 	case $host in
-	'' | unix://*) return 0 ;;
+	unix://*) return 0 ;;
 	esac
 	return 1
 }
@@ -413,15 +423,15 @@ gate_daemon_is_local() {
 # belongs to the steps that *run* an image, not to `build`, which creates it: a build that
 # required the image to exist first is a build that can never run on a machine without it.
 docker_daemon_check() {
-	if ! docker info >/dev/null 2>&1; then
-		echo "gate: the docker daemon is not reachable; the gate does not fall back to the host" >&2
-		exit 1
-	fi
 	if ! gate_daemon_is_local; then
 		echo "gate: the docker endpoint is not a local unix socket (see: docker context ls)" >&2
 		echo "gate: the gate mounts this machine's repository and judges owners by this machine's" >&2
 		echo "gate: /proc, so running it against another machine would test nothing and reclaim" >&2
 		echo "gate: objects belonging to runs that are still alive. Refusing." >&2
+		exit 1
+	fi
+	if ! docker info >/dev/null 2>&1; then
+		echo "gate: the docker daemon is not reachable; the gate does not fall back to the host" >&2
 		exit 1
 	fi
 }
@@ -447,16 +457,14 @@ docker_check() {
 	# volumes by "no container references this", and a volume of this run that exists before its
 	# container does would match that description perfectly.
 	gate_reap_orphans
-	ensure_volume "$run_scratch" "$run_id"
-	ensure_volume "$run_data" "$run_id"
-	# The cache is the one volume without a run label: it is meant to outlive runs, and an object
-	# without the label is invisible to the reaper by construction.
-	ensure_volume "$CACHE_VOL"
-	gate_volumes=1
-	# Everything this process created is removed on every exit path, including a Ctrl-C: a
-	# per-run volume that survives is a name nobody will ever reuse, and docker keeps the disk.
 	trap 'gate_cleanup; exit 143' INT TERM
 	trap 'gate_cleanup' EXIT
+	ensure_volume "$run_scratch" "$run_id" || exit 1
+	gate_volumes+=("$run_scratch")
+	ensure_volume "$run_data" "$run_id" || exit 1
+	gate_volumes+=("$run_data")
+	# The cache has no run label and is shared, but it must still be a plain local volume.
+	ensure_volume "$CACHE_VOL" || exit 1
 	# The trap above must not be inherited by the copy of this script running inside the
 	# container: a subshell that exits would otherwise reclaim volumes its parent is still using.
 	#
@@ -466,7 +474,7 @@ docker_check() {
 
 # The copy step every container run begins with. tar rather than cp -a: as an unprivileged
 # user cp -a fails to preserve ownership, and that noise hides the errors worth reading.
-COPY='rm -rf /work/trash && mkdir -p /work/trash && tar -C /src --exclude=./trash -cf - . | tar -C /work/trash -xf - && cd /work/trash'
+COPY='mkdir /work/trash && tar -C /src --exclude=./trash --exclude=./work -cf - . | tar -C /work/trash -xf - && cd /work/trash || exit 1'
 
 # Runs body inside the container after the tree has been copied. The named steps go through the
 # `_inside` dispatch of this same file, so the host cannot claim a step the container does not
@@ -514,7 +522,7 @@ gate_keep_container=
 # Whether this process created its scratch volumes at all: docker_check decides that, and the
 # cleanup must not try to remove volumes belonging to a run that never got as far as creating
 # them (a missing image exits through the same trap).
-gate_volumes=
+gate_volumes=()
 gate_cleanup() {
 	local rc=$?
 	# A short log is the one case where the evidence has to outlive this process: the step is red,
@@ -526,9 +534,9 @@ gate_cleanup() {
 		docker rm -f "$gate_container" >/dev/null 2>&1
 		gate_container=
 	fi
-	if [ -n "$gate_volumes" ] && [ -z "$gate_keep_container" ]; then
-		docker volume rm "$run_scratch" "$run_data" >/dev/null 2>&1
-		gate_volumes=
+	if [ "${#gate_volumes[@]}" -gt 0 ] && [ -z "$gate_keep_container" ]; then
+		docker volume rm "${gate_volumes[@]}" >/dev/null 2>&1
+		gate_volumes=()
 	fi
 	return $rc
 }
@@ -568,13 +576,13 @@ run_container() {
 	# script's own output stream.
 	if [ "$name" = shell ]; then
 		docker run -it --rm --security-opt seccomp=unconfined \
-			-v "$repo":/src:ro \
+			--mount "type=bind,src=$repo,dst=/src,readonly,bind-recursive=disabled" \
 			--tmpfs /tmp \
 			--mount "type=volume,src=$run_scratch,dst=/scratch" \
 			--mount "type=volume,src=$run_data,dst=/srv/data" \
 			-e TRASH_TEST_DISK_ROOT=/srv/data \
 			--mount "type=volume,src=$CACHE_VOL,dst=/home/gate/.cache/go-build" \
-			"$IMAGE" bash -c "$COPY
+			"$IMAGE" bash -o pipefail -c "$COPY
 exec /bin/bash"
 		return $?
 	fi
@@ -582,7 +590,7 @@ exec /bin/bash"
 	gate_container=trash-gate-${name}-${run_id}
 	echo "container: $gate_container   (docker logs -f $gate_container)"
 	docker run -d --name "$gate_container" --label "$GATE_LABEL=$run_id" --label "$GATE_OWNER=$gate_owner" --security-opt seccomp=unconfined \
-		-v "$repo":/src:ro \
+		--mount "type=bind,src=$repo,dst=/src,readonly,bind-recursive=disabled" \
 		--tmpfs /tmp \
 		--mount "type=volume,src=$run_scratch,dst=/scratch" \
 		--mount "type=volume,src=$run_data,dst=/srv/data" \
@@ -605,8 +613,8 @@ $INNER" >/dev/null || { gate_container=; return 1; }
 	# stream, this cannot be caught mid-line by a dead terminal, and it is the text the report
 	# cites.
 	if [ -n "$log" ]; then
-		docker logs "$gate_container" >"$log" 2>&1
-		if ! gate_log_is_complete "$log"; then
+		if ! (set -o noclobber; docker logs "$gate_container" >"$log" 2>&1) ||
+			! gate_log_is_complete "$log"; then
 			echo "gate: the log of ${name} did not reach its last line; the step is not green" >&2
 			echo "gate: what arrived is in $log" >&2
 			# Not removed here: if the daemon's copy really is short, the container is the only
@@ -666,7 +674,7 @@ _inside_step() {
 		test2) _this_test2 ;;
 		race) CC=clang go test -race -count=1 ./src/ ;;
 		corpus) _this_corpus ;;
-		retry) go test ./src/ -run TestCollisionRetryTakesTheNextSuffix -count=1 -v ;;
+		retry) _this_retry ;;
 		crash) _this_crash ;;
 		baseline) _this_baseline ;;
 		portbuild) bash scripts/portbuild.sh ;;
@@ -702,7 +710,7 @@ _check() {
 
 _gofmt_empty() {
 	local out
-	out=$(gofmt -l src)
+	out=$(gofmt -l src) || return 1
 	if [ -n "$out" ]; then
 		printf 'unformatted files:\n%s\n' "$out" >&2
 		return 1
@@ -727,17 +735,12 @@ _this_test2() {
 
 # The corpus is re-recorded into a scratch directory and compared, never over the golden
 # files: the gate must report what the container's rm says without touching the ground truth
-# AC-3 is measured against. The recorded corpus came from rm 9.11 and this image has its own
-# rm, so drift is reported as a number, not silently, and not turned into a failure either.
+# AC-3 is measured against. Behavioural drift fails; build-specific banner drift is informational.
 #
-# The output directory is a literal, not a variable: AGENTS forbids a destructive command
-# whose target is a variable, and `rm -rf` on something an environment variable chose is
-# exactly that, even when the worst blast radius is one container.
 _this_baseline() {
-	local out=/scratch/golden
-	rm -rf /scratch/golden
-	bash scripts/baseline.sh "$out" || return 1
-	printf '\nrm in this container: %s\n' "$("${TRASH_RM:-rm}" --version | head -1)"
+	local out status
+	out=$(bash scripts/baseline.sh) || return 1
+	printf '\nrecording: %s\n' "$out"
 	# The comparison has to be smarter than diff. A golden file records the version of the rm
 	# that produced it twice: as a field of its own, and inside the bytes it printed for
 	# --version. A raw diff calls every case different; a diff that ignores the version field
@@ -758,22 +761,17 @@ def load(path):
     return json.loads(path.read_text())
 
 
-versions = set()
-for base in (recorded, other):
-    for f in base.glob("*.json"):
-        version = load(f).get("program_version", "")
-        if version:
-            versions.add(version)
-            versions.add(version.rsplit(")", 1)[-1].strip())
-
-
-def fold(value):
-    for v in versions:
-        value = value.replace(v, "<VERSION>")
-    return value
+def is_banner(value):
+    return (value.startswith(b"Usage: rm ") or
+            value.startswith(b"rm (GNU coreutils) "))
 
 
 cases = sorted(recorded.glob("*.json"))
+if not cases:
+    sys.exit("baseline: the recorded corpus is empty")
+extra = sorted({f.name for f in other.glob("*.json")} - {f.name for f in cases})
+if extra:
+    sys.exit("baseline: unexpected cases: " + ", ".join(extra))
 missing, banner, drift = [], [], []
 for f in cases:
     g = other / f.name
@@ -781,24 +779,21 @@ for f in cases:
         missing.append(f.name)
         continue
     a, b = load(f), load(g)
-    argv = base64.b64decode(a["args_b64"]).split(b"\0")
+    argv = base64.b64decode(a["args_b64"], validate=True).split(b"\0")
     asked = any(x in (b"--help", b"--version") for x in argv)
     for key in a:
         if key == "program_version":
             continue
         x, y = a[key], b.get(key)
         if isinstance(x, str) and key.endswith("_b64"):
-            x = base64.b64decode(x).decode("utf-8", "replace")
-            y = base64.b64decode(y).decode("utf-8", "replace") if isinstance(y, str) else y
-            if asked:
-                # The reference reciting its own banner is a property of the coreutils build:
-                # 9.11 packaged by NixOS wrapped the option list one per line, 9.7 packaged by
-                # Debian does not, and the packager line and the copyright year are not
-                # behaviour. Fold only this, and only when the case asked for it.
-                x, y = fold(x), fold(y)
+            x = base64.b64decode(x, validate=True)
+            y = base64.b64decode(y, validate=True) if isinstance(y, str) else y
         if x != y:
-            (banner if asked and key in ("stdout_b64", "stderr_b64") else drift).append(
-                (f.name, key, x, y))
+            # Both versions must actually print a banner. An earlier option
+            # error can leave --help/--version in argv without producing one.
+            both_banners = (asked and key == "stdout_b64" and
+                            isinstance(y, bytes) and is_banner(x) and is_banner(y))
+            (banner if both_banners else drift).append((f.name, key, x, y))
 
 print(f"cases compared: {len(cases)}")
 if missing:
@@ -819,19 +814,21 @@ if drift or missing:
 print("behavioural drift: none — outside its own help/version text this container's rm "
       "agrees with the recorded corpus")
 PY
-	[ -z "$(git status --porcelain -- testdata 2>/dev/null)" ] || {
-		echo "baseline: the golden directory was modified; it must not be" >&2
-		git status --porcelain -- testdata >&2
+	status=$(git status --porcelain -- testdata) || return 1
+	if [ -n "$status" ]; then
+		printf 'baseline: the golden directory was modified; it must not be\n%s\n' "$status" >&2
 		return 1
-	}
+	fi
 }
 
 _this_nfr9() {
 	# NFR-9: no file over 500 lines. The listing is printed too, so the number in a report can
 	# be read off the same run that made the verdict.
-	find src -name '*.go' -exec wc -l {} + | sort -n | tail -3
-	local bad
-	bad=$(find src -name '*.go' -exec wc -l {} + | awk '$1 > 500 && $2 != "total" {print}')
+	local counts bad
+	counts=$(find src -name '*.go' -type f -exec wc -l {} +) || return 1
+	[ -n "$counts" ] || { echo 'nfr9: no Go files counted' >&2; return 1; }
+	( set -o pipefail; printf '%s\n' "$counts" | sort -n | tail -3 ) || return 1
+	bad=$(awk '$1 > 500 && $2 != "total"' <<<"$counts") || return 1
 	if [ -n "$bad" ]; then
 		printf 'over the 500-line limit of NFR-9:\n%s\n' "$bad" >&2
 		return 1
@@ -859,7 +856,7 @@ _this_hygiene() {
 	# and a check that swallows that reports "nothing left" — which is a green step over an
 	# unreadable leftover, the exact shape of "green when broken" this project forbids. So stderr
 	# is kept, and a nonzero exit from the walk makes the check fail with the reason.
-	error=$(mktemp) || {
+	error=$(mktemp /scratch/gate-output.XXXXXXXX) || {
 		echo "hygiene: cannot create a temporary file to collect errors" >&2
 		return 1
 	}
@@ -879,10 +876,8 @@ _this_hygiene() {
 	if [ -s "$error" ]; then
 		echo "hygiene: the walk could not read something; refusing to call the container clean:" >&2
 		sed 's/^/hygiene:   /' "$error" >&2
-		rm -f "$error"
 		return 1
 	fi
-	rm -f "$error"
 	if [ -n "$found" ]; then
 		printf 'left behind at a root of this container:\n%s\n' "$found" >&2
 		return 1
@@ -905,9 +900,8 @@ _this_ac15() {
 	# is made to — /scratch is ext4 on the same disk as the host root, the same
 	# substitution dev/docker-gate.md section 2 describes for /srv/data.
 	local out rc
-	mkdir -p /scratch/trash-ac15
-	out=$(mktemp)
-	if TMPDIR=/scratch/trash-ac15 TRASH_AC15_FILES=1000000 \
+	out=$(mktemp /scratch/gate-output.XXXXXXXX) || return 1
+	if TMPDIR=/scratch TRASH_AC15_FILES=1000000 \
 		go test ./src/ -count=1 -timeout 25m \
 		-run '^TestAC15WholeTreeMoveHasConstantCost$' -v >"$out" 2>&1; then
 		rc=0
@@ -926,11 +920,6 @@ _this_ac15() {
 		rc=1
 	fi
 	[ "$rc" = 0 ] || sed -n '1,40p' "$out"
-	rm -f "$out"
-	# Left to itself this directory would be caught by hygiene, whose first pattern is
-	# `trash-ac*` one level under /scratch. It is removed here, by the same literal path
-	# it was created at, so a step that passed leaves nothing behind.
-	rm -rf /scratch/trash-ac15
 	return "$rc"
 }
 
@@ -943,7 +932,7 @@ _this_crash() {
 	# skip. The fixture and its baskets are cleaned up by the test itself; hygiene, appended
 	# to the same container, confirms nothing was left at /srv/data.
 	local out rc verdict
-	out=$(mktemp)
+	out=$(mktemp /scratch/gate-output.XXXXXXXX) || return 1
 	if go test ./src/ -run '^TestAC14CrashBetweenPhasesKeepsEveryObject$' \
 		-count=1 -timeout 10m -v >"$out" 2>&1; then
 		rc=0
@@ -968,8 +957,21 @@ _this_crash() {
 		rc=1
 	fi
 	[ "$rc" = 0 ] || sed -n '1,40p' "$out"
-	rm -f "$out"
 	return "$rc"
+}
+
+_this_retry() {
+	local out
+	out=$(mktemp /scratch/gate-output.XXXXXXXX) || return 1
+	if ! go test ./src/ -run '^TestCollisionRetryTakesTheNextSuffix$' -count=1 -v >"$out" 2>&1; then
+		cat "$out"
+		return 1
+	fi
+	cat "$out" || return 1
+	grep -q '^--- PASS: TestCollisionRetryTakesTheNextSuffix ' "$out" || {
+		echo 'retry: the collision test did not pass (skipped or missing)' >&2
+		return 1
+	}
 }
 
 _this_corpus() {
@@ -978,7 +980,7 @@ _this_corpus() {
 	# "ok" for a check that did not happen. The verdict is read from the line the test prints
 	# when it really compared something, the way _this_ac15 reads its measurement.
 	local out rc
-	out=$(mktemp)
+	out=$(mktemp /scratch/gate-output.XXXXXXXX) || return 1
 	if go test ./src/ -run '^TestAC3ParityCorpus$' -v -count=1 >"$out" 2>&1; then
 		rc=0
 	else
@@ -995,69 +997,50 @@ _this_corpus() {
 		rc=1
 	fi
 	[ "$rc" = 0 ] || sed -n '1,60p' "$out"
-	rm -f "$out"
 	return "$rc"
 }
 
 _this_disk() {
-	python3 - "${1:-/srv/data}" <<'PY' || exit 1
-import os, shutil, subprocess, sys, time
-root = sys.argv[1]
-if not os.path.isdir(root):
-    print(f"{root}: not present; the collision window has no filesystem to be observed on")
-    sys.exit(1)
-d = os.path.join(root, "gate-fsync-probe")
-try:
-    os.makedirs(d, exist_ok=True)
-    samples = []
-    path = os.path.join(d, "probe")
-    for _ in range(5):
-        with open(path, "wb") as f:
-            f.write(b"probe" * 200)
-            start = time.time()
-            f.flush()
-            os.fsync(f.fileno())
-            samples.append((time.time() - start) * 1e6)
-        os.remove(path)
+	if [ "$#" -gt 1 ] || [ "${1:-/srv/data}" != /srv/data ]; then
+		echo 'disk: only the per-run /srv/data volume is supported' >&2
+		return 1
+	fi
+	python3 - <<'PY'
+import os, subprocess, sys, tempfile, time
 
-    # The NFR-2 per-operand half (the 2f tail, closed in 3f): what one operand costs on
-    # the same disk the fsync numbers come from. One run with many operands amortises
-    # the program start and the journal open over the operands, and that amortised cost
-    # is what "under 20 ms per operand on HDD" is about. The first run is the warmup:
-    # it creates the basket and the journal every later run finds ready. TRASH_DIRNAME
-    # keeps the probe's basket its own directory, so the cleanup removes exactly what
-    # the probe created and hygiene sees nothing.
-    bin_path = os.path.join(d, "trash-bin")
-    subprocess.run(["go", "build", "-o", bin_path, "/work/trash/src"], check=True)
-    wd = os.path.join(root, "gate-move-probe")
-    basket = os.path.join(root, "gate-move-probe-trash")
-    n = 200
-    env = dict(os.environ, TRASH_DIRNAME=os.path.basename(basket))
-    try:
-        os.makedirs(wd)
-        names = []
-        for i in range(n + 1):
-            p = os.path.join(wd, "operand-%03d" % i)
-            with open(p, "wb") as f:
-                f.write(b"probe" * 200)
-            names.append(p)
-        r = subprocess.run([bin_path, names[0]], capture_output=True, env=env)
-        if r.returncode != 0:
-            print("warmup move failed: " + r.stderr.decode(errors="replace"), file=sys.stderr)
-            sys.exit(1)
+root = '/srv/data'
+# These fresh measurements live until the runner disposes of its data volume.
+d = tempfile.mkdtemp(prefix='gate-disk.', dir=root)
+samples = []
+for i in range(5):
+    with open(os.path.join(d, f'probe-{i}'), 'xb') as f:
+        f.write(b'probe' * 200)
         start = time.time()
-        r = subprocess.run([bin_path] + names[1:], capture_output=True, env=env)
-        elapsed = time.time() - start
-        if r.returncode != 0:
-            print("move probe failed: " + r.stderr.decode(errors="replace"), file=sys.stderr)
-            sys.exit(1)
-    finally:
-        shutil.rmtree(wd, ignore_errors=True)
-        shutil.rmtree(basket, ignore_errors=True)
-finally:
-    # The probe directory is the subject's own dirt: leaving it in /srv/data would be the sort
-    # of residue the hygiene line exists to catch.
-    shutil.rmtree(d, ignore_errors=True)
+        f.flush()
+        os.fsync(f.fileno())
+        samples.append((time.time() - start) * 1e6)
+
+bin_path = os.path.join(d, 'trash-bin')
+subprocess.run(['go', 'build', '-o', bin_path, './src'], check=True)
+basket = tempfile.mkdtemp(prefix='gate-disk-basket.', dir=root)
+n = 200
+env = dict(os.environ, TRASH_DIRNAME=os.path.basename(basket))
+names = []
+for i in range(n + 1):
+    p = os.path.join(d, f'operand-{i:03d}')
+    with open(p, 'xb') as f:
+        f.write(b'probe' * 200)
+    names.append(p)
+r = subprocess.run([bin_path, names[0]], capture_output=True, env=env)
+if r.returncode != 0:
+    print('warmup move failed: ' + r.stderr.decode(errors='replace'), file=sys.stderr)
+    sys.exit(1)
+start = time.time()
+r = subprocess.run([bin_path] + names[1:], capture_output=True, env=env)
+elapsed = time.time() - start
+if r.returncode != 0:
+    print('move probe failed: ' + r.stderr.decode(errors='replace'), file=sys.stderr)
+    sys.exit(1)
 samples.sort()
 median = samples[len(samples) // 2]
 print(f"{root}: median fsync {median:.0f} us; TestCollisionRetryTakesTheNextSuffix needs >= 200 us")
@@ -1071,6 +1054,7 @@ PY
 # ---------------------------------------------------------------------------------------
 
 if [ "${1:-}" = "_inside" ]; then
+	source "$repo/scripts/gate-env.sh" && require_gate_container || exit 1
 	shift
 	_inside_step "$@"
 	exit $?
@@ -1184,16 +1168,12 @@ case ${1:-} in
 				status=1
 			fi
 		done
-		# Not a green step: a skip here means the retry branch was not observed, and the line
-		# has to be read, not summarised away. `go test` exits 0 on a skip, so the word
-		# "ok" would be a lie about what happened.
 		printf '\n\033[1m==== disk (the AC-18 filesystem) ====\033[0m\n'
 		run_step disk || status=1
 		printf '\n\033[1m==== gate summary ====\033[0m\n'
 		if [ "$status" = 0 ]; then
-			echo "every step passed. read the retry line: PASS means the collision window was"
-			echo "observed, SKIP means the retry branch is untested on this filesystem. the"
-			echo "mutation matrix is a separate run: scripts/gate.sh mutants"
+			echo "every step passed; the collision retry was observed"
+			echo "the mutation matrix is a separate run: scripts/gate.sh mutants"
 		else
 			echo "at least one step failed; the numbers above are from the container, not the host"
 		fi

@@ -10,28 +10,19 @@ still points at them.
 
 Rules this runner implements, all of them lessons from reviews:
 
-  * it never writes into the repository — the mutation is applied to a copy in a private
-    directory under /tmp, and the hash of `src/*.go` of the repository is printed before
-    and after the run to prove it;
+  * it runs only in the Docker gate and applies mutations to a fresh copy under /scratch;
+    it prints the hash of the source tree before and after the run;
   * a mutation pattern must occur exactly once in its file. "At least once" replaces the
     first occurrence and can silently mutate something else;
-  * a mutant that creates files in the shared filesystem roots (M13/M14 create a basket
-    and a fixture directory in /dev/shm by construction) must not leave them behind: the
-    listing of /dev/shm, /tmp and /var/tmp is taken before the run and exactly what
-    appeared is removed afterwards — except a basket with records in its index, which is
-    data (NFR-4) and is kept with a message;
+  * M13/M14 deliberately break fixture isolation. Quarantine only their new, known
+    fixture paths on the container's own tmpfs; let hygiene detect other leftovers;
   * the copy is hashed *after* it is made. Hashing it before the copy compares a leftover
     of an earlier run with today's tree, which is a check that passes or fails by accident;
-  * on a normal exit the runner removes its own scratch (`/tmp/trash-mutants-tree`,
-    `/tmp/trash-mutants-bak`). They are ~1.3 MB of the repository's source, they are not
-    visible to the shared-root gate check (which looks for baskets, not for directories),
-    and a stale copy is exactly what the "hash after the copy" rule exists to catch — so
-    the cheapest fix is not to leave one behind. A killed run still leaves them, which is
-    why the hash of the copy is printed against the hash of the repository every run.
+  * the container and its scratch volume own the temporary files, even on failure.
 
 Usage:
-    scripts/mutants.py            # the whole matrix
-    scripts/mutants.py M3 M12     # only the named mutants
+    scripts/gate.sh mutants            # the whole matrix
+    scripts/gate.sh mutants M3 M12     # only the named mutants
 """
 
 import os
@@ -39,11 +30,10 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TREE = "/tmp/trash-mutants-tree"
-BAK = "/tmp/trash-mutants-bak"
-SHARED = ["/dev/shm", "/tmp", "/var/tmp"]
+TREE = None
 
 # (name, file, pattern, replacement, test flag)
 MUTANTS = [
@@ -716,33 +706,15 @@ def tree_hash(d):
     return (r.stdout or "?").split()[0]
 
 
-def shared_listing():
-    got = set()
-    for root in SHARED:
-        try:
-            for name in os.listdir(root):
-                got.add(os.path.join(root, name))
-        except OSError:
-            pass
-    return got
-
-
-def clean_created(before):
-    """Remove what this run created in the shared roots — and only fixture-shaped paths.
-    A basket with records in its index is data (NFR-4): it is kept and said so."""
-    for p in sorted(shared_listing() - before):
-        if not re.search(r"/(\.trash|trash-crossdev-\d+|trash-(entry|decline|refusal)-test-\d+)$", p):
+def quarantine_fixture(before, pattern):
+    """Move known mutant leftovers out of the shared root without deleting them."""
+    root = '/dev/shm'
+    for name in sorted(set(os.listdir(root)) - before):
+        if not re.fullmatch(pattern, name):
             continue
-        idx = os.path.join(p, "index.jsonl")
-        try:
-            if os.path.getsize(idx) > 0:
-                print("   KEEP %s: %s has records — a basket with a journal is data, not litter"
-                      % (p, idx), flush=True)
-                continue
-        except OSError:
-            pass
-        subprocess.run(["rm", "-rf", p])
-        print("   cleaned %s (created by this run)" % p, flush=True)
+        scratch = tempfile.mkdtemp(prefix='gate-mutant-fixture.', dir=root)
+        os.rename(os.path.join(root, name), os.path.join(scratch, name))
+        print('   quarantined %s/%s in %s' % (root, name, scratch), flush=True)
 
 
 # What the copy leaves out: the reference clones (hundreds of MB, no Go code), the
@@ -781,11 +753,10 @@ def fresh_tree():
     more about the copy than about the tests. So: the whole tree, minus what cannot be
     part of a build.
     """
-    for d in (TREE, BAK):
-        if os.path.exists(d):
-            shutil.rmtree(d)
+    global TREE
+    scratch = tempfile.mkdtemp(prefix='gate-mutants.', dir='/scratch')
+    TREE = os.path.join(scratch, 'tree')
     shutil.copytree(REPO, TREE, ignore=SKIP)
-    os.makedirs(BAK)
 
 
 def apply_mut(m):
@@ -795,7 +766,6 @@ def apply_mut(m):
     edits two places silently stops being the row the matrix says it is.
     """
     tgt = os.path.join(TREE, m[1])
-    shutil.copy(tgt, os.path.join(BAK, os.path.basename(m[1])))
     s = open(tgt).read()
     for pattern, replacement in edits_of(m):
         n = s.count(pattern)
@@ -808,11 +778,8 @@ def apply_mut(m):
     return None
 
 
-def restore():
-    for f in os.listdir(BAK):
-        shutil.copy(os.path.join(BAK, f), os.path.join(TREE, "src", f))
-    shutil.rmtree(BAK)
-    os.makedirs(BAK)
+def restore(m):
+    shutil.copyfile(os.path.join(REPO, m[1]), os.path.join(TREE, m[1]))
 
 
 def run_tests(mut_name):
@@ -829,7 +796,11 @@ def run_tests(mut_name):
         return "SURVIVED", []
     if "[build failed]" in out or "cannot use" in out or "declared and not used" in out or "undefined:" in out:
         return "TREE-BROKEN", []
-    return "KILLED", sorted(set(re.findall(r"--- FAIL: (Test\w+)", out)))
+    failed = sorted(set(re.findall(r"^--- FAIL: (Test\w+)\b", out, re.MULTILINE)))
+    if not failed:
+        print(out or f'go test exited {r.returncode} without output', flush=True)
+        return "TEST-RUN-BROKEN", []
+    return "KILLED", failed
 
 
 def edits_of(m):
@@ -872,6 +843,10 @@ def precheck(rows):
 
 
 def main():
+    guard = subprocess.run(['bash', '-c', 'source "$1" && require_gate_container',
+                            'mutants', os.path.join(REPO, 'scripts', 'gate-env.sh')])
+    if guard.returncode != 0:
+        return 1
     wanted, files, selected_by = [], [], ""
     for a in sys.argv[1:]:
         if a.startswith("--files="):
@@ -893,7 +868,6 @@ def main():
     else:
         matrix = [m for m in MUTANTS if not wanted or any(m[0].startswith(w) for w in wanted)]
     partial = bool(files) and not wanted
-    before = shared_listing()
     fresh_tree()
     repo_hash = tree_hash(REPO)
     print("repo src/*.go md5: %s" % repo_hash, flush=True)
@@ -941,10 +915,18 @@ def main():
         if err:
             print("=== %s: %s" % (m[0], err), flush=True)
             broken += 1
-            restore()
+            restore(m)
             continue
+        # Only these two rows deliberately sabotage the cross-device fixture helpers.
+        fixture = {'M13-fixture-returns-shared-root': r'\.trash',
+                   'M14-fixture-leaves-its-dir': r'trash-crossdev-\d+'}.get(m[0])
+        if fixture:
+            subprocess.run(['findmnt', '-rn', '-M', '/dev/shm', '-t', 'tmpfs'],
+                           check=True, stdout=subprocess.DEVNULL)
+            before = set(os.listdir('/dev/shm'))
         status, tests = run_tests(m)
-        clean_created(before)
+        if fixture:
+            quarantine_fixture(before, fixture)
         print("=== %s: %s%s" % (m[0], status, ("" if not tests else " by %s" % tests)), flush=True)
         if status == "KILLED":
             killed += 1
@@ -953,7 +935,7 @@ def main():
             survivors.append(m[0])
         else:
             broken += 1
-        restore()
+        restore(m)
 
     print("\n--- summary ---", flush=True)
     print("killed  : %d of %d%s" % (killed, len(matrix), "   (PARTIAL run)" if partial else ""),
@@ -968,8 +950,6 @@ def main():
     print("repo src/*.go md5 after : %s  %s" % (after,
           "(must equal the value above: the runner never writes into the repository)"
           if not moved else "*** CHANGED DURING THE RUN ***"), flush=True)
-    clean_created(before)
-    drop_scratch()
 
     # The exit code has to carry the verdict. This function used to return nothing, so
     # `gate.sh mutants` reported success with survivors, with a row whose pattern did not
@@ -999,18 +979,5 @@ def main():
     return 0
 
 
-def drop_scratch():
-    """Remove the runner's own scratch directories (only the two it names itself)."""
-    for path in (TREE, BAK):
-        if path.startswith("/tmp/trash-mutants-") and os.path.isdir(path):
-            shutil.rmtree(path, ignore_errors=True)
-            print("scratch removed: %s" % path, flush=True)
-
-
-# Running on import is not an option: this file removes and recreates scratch directories
-# under /tmp, /dev/shm and /var/tmp, and a module that does that when imported will do it
-# for a linter, a shell completion, or an interactive session that only wanted to read
-# MUTANTS. It happened exactly that way — `importlib` used to count the rows started a full
-# run against the host.
 if __name__ == "__main__":
     sys.exit(main())

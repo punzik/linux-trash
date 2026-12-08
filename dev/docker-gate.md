@@ -12,7 +12,7 @@
 | --- | --- |
 | `scripts/gate.sh` | единая точка входа; на хосте диспетчеризует, внутри контейнера исполняет шаг |
 | `scripts/Dockerfile` | образ гейта: Go, clang, python3, git, strace, util-linux; пользователь `gate` (uid 1000), `TMPDIR=/scratch` |
-| `scripts/baseline.sh` | запись поведения `rm` в `testdata/rm-baseline` |
+| `scripts/baseline.sh` | запись поведения `rm` в свежий scratch для сравнения с `testdata/rm-baseline` |
 | `scripts/mutants.py` | матрица мутантов; работает на копии дерева |
 | `scripts/docrefs.py` | проверка, что документы не цитируют несуществующее |
 | `work/` | gitignored: клон coreutils, логи прогонов, временные артефакты |
@@ -27,8 +27,9 @@
   проверяется до `docker run`: копия скрипта вне checkout'а останавливается, иначе `..`
   превратился бы в `/` и гейт смонтировал бы корень хоста. Аргумента, добавляющего
   mount, нет.
-- **Копия дерева в `/work/trash`.** Read-only mount не даёт собрать бинарь, переписать
-  golden или мутировать `src/`; копия даёт, а хостовое дерево остаётся недоступным.
+- **Свежая копия дерева в `/work/trash`.** Каталог создаётся один раз; если он уже
+  существует, прогон останавливается без очистки. Вложенные монтирования из checkout
+  не передаются. Внутренние команды проверяют контейнер, его монтирования и cwd.
 - **`--tmpfs /tmp`.** `/tmp` в контейнере — своя tmpfs, как на машине разработки.
 - **`/scratch` — volume и `TMPDIR`.** Несколько тестов кладут корзину в корень ФС
   операнда; в overlay этим корнем был бы `/`, и тест просил бы запись в `/`. Volume —
@@ -42,12 +43,14 @@
 - **Имена volume'ов проверяются.** Переменные `TRASH_GATE_*_VOLUME` принимают имя
   volume'а, а не путь: `-v /home/user:/srv/data` docker понял бы как bind, а uid 1000
   внутри — тот же uid пользователя. `check_volume_name` падает на путь, монтирование —
-  `--mount type=volume`.
+  `--mount type=volume`. Дополнительно драйвер должен быть `local` без опций:
+  именованный volume с bind-настройками тоже может открыть хостовый путь.
 - **`--security-opt seccomp=unconfined`.** Дефолтный профиль отвечает `EPERM` на
   `unshare(2)`, без него mount-тесты AC-11 скипаются. Capability не добавляются;
   `--privileged` нет — он открывает устройства хоста.
-- **Шаг зелёный только если зелёны все проверки внутри.** `_check` собирает статусы;
-  `gofmt -l` с нулём и списком файлов, `vet`, сборка и тесты — каждая проверка отдельно.
+- **Шаг зелёный только если зелёны все проверки внутри.** `_check` собирает статусы.
+  Для `gofmt -l` нужны и нулевой код, и пустой список; для `retry` нужен состоявшийся
+  PASS теста, для `baseline` и `nfr9` ошибки команд не заменяются пустым выводом.
 - **Hygiene в том же контейнере, в конце каждого шага.** Проверяются `/scratch`, `/`,
   `/tmp`, `/dev/shm`, `/srv/data`, `/var/tmp`, `/work` на `trash-ac*`, `.trash` и
   `gate-fsync-probe`; stderr `find`/`ls` не глушится — не смогла посмотреть, значит красная.
@@ -68,7 +71,7 @@ scripts/gate.sh race               # CC=clang go test -race
 scripts/gate.sh corpus             # AC-3, корпус rm
 scripts/gate.sh retry              # AC-18, окно коллизии
 scripts/gate.sh crash              # AC-14; SKIP красный
-scripts/gate.sh baseline           # перезапись в /scratch/golden, golden не трогает
+scripts/gate.sh baseline           # запись в свежий scratch, golden не трогает
 scripts/gate.sh portbuild          # статический ELF на трёх архитектурах
 scripts/gate.sh docrefs            # ссылки в документах
 scripts/gate.sh dupecomments       # скопированный абзац комментария
@@ -76,11 +79,13 @@ scripts/gate.sh nfr9               # ≤ 500 строк на файл
 scripts/gate.sh hygiene            # проверка общих корней
 scripts/gate.sh mutants [--affected=<range>]
 scripts/gate.sh ac15               # миллион файлов
-scripts/gate.sh disk [PATH]        # fsync и NFR-2; по умолчанию /srv/data
+scripts/gate.sh disk               # fsync и NFR-2 на томе этого прогона /srv/data
 scripts/gate.sh shell              # интерактивный shell в копии дерева
 scripts/gate.sh run CMD            # произвольная команда в копии дерева
 ```
 
+Служебные файлы и замеры в свежих каталогах `gate-*` не чистятся по одному:
+они исчезают с томами прогона. Остатки тестовых фикстур по-прежнему проверяет hygiene.
 Неинтерактивный прогон оставляет лог в `work/gate-<имя>-<id>.log`. Числа из контейнера —
 контейнерные; тайминги хоста и контейнера не сравнивать.
 

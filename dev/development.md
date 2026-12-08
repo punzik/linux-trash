@@ -26,42 +26,22 @@ and [handoff.md](handoff.md).
 
 ## Build and test
 
-```sh
-go build -o trash ./src      # static binary, no dependencies, CGO not required
-go test ./src/               # unit, corpus and guard tests
-gofmt -l src                 # must print nothing
-go vet ./src
-```
-
-The stage runs themselves — the gate, the corpus, the mutation matrix — go through
-the container, so a destructive command in a run cannot reach the developer's files
-(`AGENTS.md`, `dev/docker-gate.md`):
+Builds, tests, corpus runs and the mutation matrix run only through the gate
+container (`AGENTS.md`, `dev/docker-gate.md`):
 
 ```sh
 scripts/gate.sh build
-bash scripts/gate.sh gate      # every step, one line per step, one verdict per check
-bash scripts/gate.sh ac15      # AC-15 alone: a million-file tree, measured
-bash scripts/gate.sh mutants   # the mutation matrix
+scripts/gate.sh suite         # gofmt, vet, build, unit and integration tests
+scripts/gate.sh gate          # every gate step, except the separate mutation matrix
+scripts/gate.sh ac15          # AC-15 alone: a million-file tree, measured
+scripts/gate.sh mutants
 ```
 
-The container has no host directory in it but this repository, mounted read-only; the
-numbers it prints are container numbers and are labelled as such wherever they are
-quoted. The commands above the container are the ordinary Go ones and work on any
-machine with a Go toolchain.
-
-The corpus records the behaviour of the real `rm` (`scripts/baseline.sh`); its
-case count is not quoted here. Regenerating it needs
-GNU `rm`, an unprivileged user and
-`python3` for byte-exact names:
-
-```sh
-rm -rf testdata/rm-baseline && mkdir -p testdata/rm-baseline
-scripts/baseline.sh                    # writes testdata/rm-baseline/*.json
-TRASH_BASELINE_VERIFY=1 go test ./src/ -run BaselineReproducible
-```
-
-The second command re-executes `rm` for every recorded case, so a reviewer can
-confirm the corpus was generated rather than hand edited.
+The container mounts only this repository from the host, read-only and without
+nested mounts. Timings are container numbers. To re-record the installed GNU `rm`
+and compare it against the committed corpus, run `scripts/gate.sh baseline`.
+The recording goes into fresh container scratch and never overwrites the committed
+files. `scripts/baseline.sh` is a private gate helper, not a host command.
 
 
 ## Test hooks in detail

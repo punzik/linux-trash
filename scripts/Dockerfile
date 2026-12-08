@@ -48,18 +48,18 @@ RUN test "$TARGETPLATFORM" = "linux/amd64" || { \
 #           what actually closes that route. The slow-fsync filesystem AC-18 needs comes from a
 #           docker volume on a real disk instead.
 # file    — scripts/portbuild.sh proves the shipped artifact is one static ELF.
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN --mount=type=tmpfs,target=/var/lib/apt/lists \
+    apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl \
       clang python3 git strace file \
-      util-linux \
-    && rm -rf /var/lib/apt/lists/*
+      util-linux
 
 ARG GO_VERSION=1.26.5
 ARG GO_SHA256_amd64=5c2c3b16caefa1d968a94c1daca04a7ca301a496d9b086e17ad77bb81393f053
-RUN curl -fsSLo /tmp/go.tgz "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" \
+RUN --mount=type=tmpfs,target=/tmp \
+    curl -fsSLo /tmp/go.tgz "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" \
     && echo "$GO_SHA256_amd64  /tmp/go.tgz" | sha256sum -c - \
-    && tar -C /usr/local -xzf /tmp/go.tgz \
-    && rm /tmp/go.tgz
+    && tar -C /usr/local -xzf /tmp/go.tgz
 ENV PATH=/usr/local/go/bin:$PATH \
     GOTOOLCHAIN=local \
     CGO_ENABLED=1

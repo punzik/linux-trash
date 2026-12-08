@@ -1,30 +1,26 @@
 #!/usr/bin/env bash
 #
-# baseline.sh — record the reference behaviour of GNU rm into
-# testdata/rm-baseline, one JSON file per case.
+# baseline.sh — record reference behaviour in fresh Docker-gate scratch.
 #
 # The corpus is the ground truth for the parity tests (AC-3) and for the name
 # quoting rules (FR-10); see dev/requirements.md §13. It records what rm does,
 # not what trash does.
 #
-# Safety: every case runs inside a throwaway directory under $TMPDIR and only
+# Safety: every case runs inside a fresh directory under /scratch and only
 # operands relative to that directory are ever passed to rm, so no case can
 # reach anything outside it. The "-r /" failsafe is deliberately NOT recorded by
 # execution; its wording comes from work/coreutils (gl/lib/root-dev-ino.h:33-45)
 # and is checked as a static fixture instead.
 #
-# Cases are recorded for an unprivileged user only: prompts and permission
-# errors differ for uid 0 (FR-13), so a root run refuses before it touches the
-# output directory — the corpus is removed and rewritten on a normal run, so a
-# refusal that happens afterwards would already have destroyed the ground truth.
-#
-# usage: scripts/baseline.sh [output-dir]
-#        RM=/path/to/rm scripts/baseline.sh        # pick a specific rm
-set -u
-
-root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-out=${1:-$root/testdata/rm-baseline}
-prog=${RM:-rm}
+# Invoke via scripts/gate.sh baseline. Only the new recording path goes to stdout.
+set -u -o pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/gate-env.sh" && require_gate_container || exit 1
+if [ "$#" -ne 0 ] || [ "$(id -u)" = 0 ]; then
+	echo 'baseline: requires the unprivileged gate user and takes no output path' >&2
+	exit 1
+fi
+exec 3>&1 1>&2
+prog=rm
 
 if ! command -v "$prog" >/dev/null 2>&1; then
 	echo "baseline: '$prog' not found (set RM=/path/to/rm)" >&2
@@ -35,27 +31,11 @@ if ! command -v base64 >/dev/null 2>&1; then
 	exit 1
 fi
 
-# The root refusal comes here, before the output directory is touched, because the
-# first thing the script does with that directory is delete the corpus inside it. A
-# corpus is the ground truth of AC-3: a script that promised "a root run records
-# nothing" and then removed 118 recorded cases, wrote root-flavoured expectations in
-# their place and exited 1 was lying in the one place the project trusts blindly.
-# The per-case check below stays as a second line: if this guard is ever moved, cases
-# skip instead of recording uid-0 behaviour.
-if [ "$(id -u)" = 0 ]; then
-	echo "baseline: running as root, nothing recorded (prompts and permission" >&2
-	echo "          errors differ for uid 0); re-run as an unprivileged user" >&2
-	echo "baseline: $out was not created and nothing in it was removed" >&2
-	exit 1
-fi
-
-mkdir -p "$out"
-rm -f "$out"/*.json
-
-prog_version=$("$prog" --version 2>/dev/null | head -1)
-[ -n "$prog_version" ] || prog_version="unknown"
-
-if [ "$(id -u)" = 0 ]; then is_root=1; else is_root=0; fi
+scratch=$(mktemp -d /scratch/gate-baseline.XXXXXXXX) || exit 1
+out=$scratch/recording
+mkdir "$out" || exit 1
+prog_version=$("$prog" --version) || exit 1
+prog_version=${prog_version%%$'\n'*}
 have_python3=0
 command -v python3 >/dev/null 2>&1 && have_python3=1
 
@@ -74,14 +54,8 @@ run_case() {
 	local operand_b64=${OPERAND_B64:-}
 	unset OPERAND_B64
 
-	if [ "$is_root" = 1 ]; then
-		echo "skip  $name (a non-root run is required)"
-		skipped=$((skipped + 1))
-		return 0
-	fi
-
 	local dir
-	dir=$(mktemp -d "${TMPDIR:-/tmp}/trash-baseline.XXXXXX") || {
+	dir=$(mktemp -d "$scratch/case.XXXXXXXX") || {
 		echo "baseline: mktemp failed" >&2
 		exit 1
 	}
@@ -91,7 +65,6 @@ run_case() {
 		eval "$setup"
 	); then
 		echo "baseline: setup failed for $name" >&2
-		rm -rf "$dir"
 		exit 1
 	fi
 
@@ -100,10 +73,11 @@ run_case() {
 		LC_ALL=C "$prog" "$@" </dev/null >"$dir/.stdout" 2>"$dir/.stderr"
 	)
 	local code=$?
-
-	# Restore permissions before deleting, so setups that chmod 000 clean up.
-	(cd "$dir" && chmod -R u+rwX .) >/dev/null 2>&1
-	(cd "$dir" && chmod -R u+rwX .) >/dev/null 2>&1
+	# This case deliberately leaves a mode-000 directory after rm refuses it.
+	# Restore search permission so the gate's hygiene walk can inspect scratch.
+	if [ "$name" = unreadable-dir ] && [ -d "$dir/u" ]; then
+		chmod u+rwx "$dir/u" || exit 1
+	fi
 
 	local args_b64 setup_b64 stdout_b64 stderr_b64
 	# The argument vector is stored NUL-separated with one trailing NUL, so
@@ -111,18 +85,16 @@ run_case() {
 	if [ "$#" -eq 0 ]; then
 		args_b64=""
 	else
-		args_b64=$(printf '%s\0' "$@" | base64 -w0)
+		args_b64=$(printf '%s\0' "$@" | base64 -w0) || exit 1
 	fi
-	setup_b64=$(printf '%s' "$setup" | base64 -w0)
-	stdout_b64=$(base64 -w0 <"$dir/.stdout")
-	stderr_b64=$(base64 -w0 <"$dir/.stderr")
+	setup_b64=$(printf '%s' "$setup" | base64 -w0) || exit 1
+	stdout_b64=$(base64 -w0 <"$dir/.stdout") || exit 1
+	stderr_b64=$(base64 -w0 <"$dir/.stderr") || exit 1
 
 	printf '{\n  "case": "%s",\n  "program": "%s",\n  "program_version": "%s",\n  "env": "LC_ALL=C, stdin=/dev/null, cwd=scratch",\n  "args_b64": "%s",\n  "operand_b64": "%s",\n  "setup_b64": "%s",\n  "exit": %d,\n  "stdout_b64": "%s",\n  "stderr_b64": "%s"\n}\n' \
 		"$name" "$(basename "$prog")" "$prog_version" \
 		"$args_b64" "$operand_b64" "$setup_b64" "$code" "$stdout_b64" "$stderr_b64" \
-		>"$out/$name.json"
-
-	rm -rf "$dir"
+		>"$out/$name.json" || exit 1
 	recorded=$((recorded + 1))
 	echo "record $name (exit $code)"
 }
@@ -298,4 +270,6 @@ else
 	skipped=$((skipped + 1))
 fi
 
-echo "baseline: $recorded case(s) in ${out#"$root"/}, $skipped skipped (rm: $prog_version)"
+echo "baseline: $recorded case(s), $skipped skipped (rm: $prog_version)"
+[ "$recorded" -gt 0 ] && [ "$skipped" -eq 0 ] || exit 1
+printf '%s\n' "$out" >&3
