@@ -367,10 +367,10 @@ work/                     # coreutils и логи (gitignored)
   `--preserve-root[=all]`, `--no-preserve-root`, `--dry-run`, `--help`, `--version`) и
   паритет по корпусу. Этап 3: `--list`, `--restore`, `--purge`, `--fsck --compact`,
   `--init`. Gate каждого этапа — его AC из §12; теги `stage-*` стоят.
-- **Этап 4 — в работе.** 4a (crash-тест AC-14), 4c (аудит AC-24) и 4d (man-страницы,
-  README) закрыты. Осталась 4e — финальный гейт этапа: полный `gate`, матрица мутантов,
-  чек-лист AC-1…AC-27, финальное ревью. 4b (root-only набор) вынесен в этап 5. План и
-  решения — `dev/stage4.md`.
+- **Этап 4 — закрыт.** 4a (crash-тест AC-14), 4c (аудит AC-24), 4d (man-страницы,
+  README) и 4e (полный `gate`, матрица 139/139, чек-лист AC-1…AC-27, финальное ревью —
+  PASS) закрыты. 4b (root-only набор) вынесен в этап 5. Решения и чек-лист —
+  `dev/stage4.md`.
 - **Этап 5 — root-only.** Набор под root (`docker run --user 0`, отдельный шаг `root`):
   AC-6 под root, FR-13 root-ветка, e2e owner-mismatch AC-12, `--init` на чужой uid,
   точка монтирования внутри дерева-объекта. *Gate:* эти строки §12 закрыты под root,

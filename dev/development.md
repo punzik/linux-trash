@@ -19,9 +19,10 @@ the `rm` option surface: `-f -i -I -r -R -d -v --`, `--interactive=MODE`,
 Stage 3 added every basket mode: `--list`, `--restore`, `--purge`, `--fsck --compact`,
 `--init`.
 
-Stage 4 is in progress: 4a (crash test AC-14), 4c (AC-24 audit) and 4d (man pages, README)
-are closed; 4b (root-only) is deferred to stage 5; 4e (the final gate of the stage) is the
-next task, with no artifacts yet. See [stage4.md](stage4.md) and [handoff.md](handoff.md).
+Stage 4 is closed: 4a (crash test AC-14), 4c (AC-24 audit), 4d (man pages, README) and
+4e (the final gate, `GATE_EXIT=0` and 139/139, review PASS in round 2) are done; 4b
+(root-only) is deferred to stage 5, which is the next task. See [stage4.md](stage4.md)
+and [handoff.md](handoff.md).
 
 ## Build and test
 
@@ -115,7 +116,7 @@ dev/requirements.md specification
 dev/deviations.md   differences from rm (X-1…X-26)
 dev/allowlist.md    where the code may delete files, and the guard rules
 dev/docker-gate.md  the gate: design, invariants, commands
-dev/stage4.md       stage 4 plan and the remaining 4e gate
+dev/stage4.md       stage 4 decisions and the AC checklist
 dev/handoff.md      current state and the next task
 dev/reviews.md      open review findings for the current stage
 work/                local clone of coreutils, used as the behaviour reference

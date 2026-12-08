@@ -18,7 +18,18 @@
 
 ## Этап 4 — 4e
 
-- Дата: —
-- Вердикт: не проводился
-- Находки: —
-- Проверки: полный `gate` и матрица мутантов не прогонялись; артефактов нет.
+- Дата: 2026-12-08
+- Вердикт: PASS (раунд 2; раунд 1 — FAIL)
+- Ревьюер: subagent (explore)
+- Находки:
+  - R4e-1, major, AC-2 — в чек-листе был назван несуществующий корпусный кейс
+    `operand-named-list`; исправлено на `TestWordsThatAreSubcommandsElsewhereAreOperands`
+    и `TestAC19Filters`.
+  - R4e-2, minor, AC-11 — не был назван тест, проверяющий `will travel with`; добавлен
+    `TestMountedSubtreeRefusalOnRealMount`.
+  - R4e-3, minor, статусы — `reviews.md`/`development.md`/`requirements.md` отставали от
+    прогона; исправлено.
+  - note: D4-8 обещал колонку «где доказательство», а таблица трёхколоночная; формулировка
+    D4-8 приведена к таблице. Остальные note — формулировки статуса, не блокируют.
+- Проверки: `gate` — `GATE_EXIT=0` (13 шагов), `mutants` — 139/139, survived 0,
+  broken 0; md5 `src/*.go` до и после матрицы совпадает.
