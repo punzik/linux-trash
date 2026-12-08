@@ -281,9 +281,15 @@ func (j *indexJournal) append(rec indexRecord) error {
 		return fmt.Errorf("cannot encode the journal record for %s: %w", quoteName(string(rec.ID)), err)
 	}
 	line = append(line, '\n')
-	// Both halves of a record's writing answer with the one sentence §8 defines for a
-	// journal that will not take it, because that is the error the user has to be able
-	// to recognise: the move was refused or left staged for --fsck because of it.
+	// Under the same flock, seal a previous unterminated line without changing
+	// any of its bytes. Sync the separator with the record before a staged move.
+	needsSeparator, err := journalNeedsSeparator(j.fd)
+	if err != nil {
+		return fmt.Errorf("cannot write trash index: cannot check journal tail: %w", err)
+	}
+	if needsSeparator {
+		line = append([]byte{'\n'}, line...)
+	}
 	if _, err := writeFD(j.fd, line); err != nil {
 		return fmt.Errorf("cannot write trash index: %w", err)
 	}
@@ -291,6 +297,30 @@ func (j *indexJournal) append(rec indexRecord) error {
 		return fmt.Errorf("cannot write trash index: %w", err)
 	}
 	return nil
+}
+
+// journalNeedsSeparator inspects just the last byte of the locked journal.
+// A short read after a nonempty stat does not prove a record boundary.
+func journalNeedsSeparator(fd int) (bool, error) {
+	st, err := fstatFD(fd)
+	if err != nil {
+		return false, err
+	}
+	if st.Mode&syscall.S_IFMT != syscall.S_IFREG {
+		return false, errors.New("journal is not a regular file")
+	}
+	if st.Size == 0 {
+		return false, nil
+	}
+	var last [1]byte
+	n, err := syscall.Pread(fd, last[:], st.Size-1)
+	if err != nil {
+		return false, err
+	}
+	if n != len(last) {
+		return false, io.ErrUnexpectedEOF
+	}
+	return last[0] != '\n', nil
 }
 
 // journalStaged writes the "staged" half of FR-42 and returns the record, so the

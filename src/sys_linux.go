@@ -326,14 +326,12 @@ func fchmodFD(fd int, mode uint32) error {
 // The flags are written out here instead of arriving as a parameter: the AC-24 rule
 // can only clear a destructive open when it can evaluate the flag word at the raw
 // call site, and a wrapper that took the mode as an argument would make every
-// caller invisible to it (AC-24, R5-1, R11-1). The mode is append-only, O_NOFOLLOW
-// so a replaced component cannot point the writer at a different file, and O_CREAT
-// because the first run has to create the journal. It is the one destructive open
-// in the program: O_APPEND can extend a file, O_CREAT can create one, so this call
-// site is the entry `sys_linux.go:O_APPEND|O_CREAT|O_WRONLY#1` in
-// dev/allowlist.md.
+// caller invisible to it (AC-24, R5-1, R11-1). O_RDWR allows checking the tail on
+// the same locked descriptor (FR-42a); O_APPEND keeps writes append-only.
+// O_NOFOLLOW refuses links and O_CREAT creates the journal on the first run.
+// This is entry `sys_linux.go:O_APPEND|O_CREAT|O_RDWR#1` in dev/allowlist.md.
 func openatJournal(dirFD int, name string) (int, error) {
-	const journalFlags = syscall.O_WRONLY | syscall.O_APPEND | syscall.O_CREAT | syscall.O_NOFOLLOW
+	const journalFlags = syscall.O_RDWR | syscall.O_APPEND | syscall.O_CREAT | syscall.O_NOFOLLOW
 	p, err := syscall.BytePtrFromString(name)
 	if err != nil {
 		return -1, err
@@ -433,9 +431,8 @@ func fsyncFD(fd int) error {
 	return syscall.Fsync(fd)
 }
 
-// writeFD writes a whole buffer to a descriptor, looping over short writes. It
-// exists so the journal writer never leaves half a record behind: a partial line is
-// a malformed line, and a malformed line is a lost record (FR-42, FR-44).
+// writeFD loops over short writes. An error after a partial write may still leave
+// part of the buffer on disk; the next journal append must handle that tail.
 func writeFD(fd int, buf []byte) (int, error) {
 	written := 0
 	for written < len(buf) {

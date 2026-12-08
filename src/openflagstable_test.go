@@ -190,7 +190,8 @@ var openFlagsAllowed = map[string]bool{
 	// component from pointing the writer somewhere else. There is no O_TRUNC and no
 	// O_EXCL, so the journal can never lose the records it already holds. The key is
 	// the one the rule printed, not one assembled by hand.
-	"sys_linux.go:O_APPEND|O_CREAT|O_WRONLY#1": true,
+	// O_RDWR lets FR-42a read the tail without opening another inode.
+	"sys_linux.go:O_APPEND|O_CREAT|O_RDWR#1": true,
 	// The second destructive open is the compaction temporary file of 3d (FR-45,
 	// D3-36): O_CREAT creates it, O_EXCL refuses to replace anything that is already
 	// there (a leftover of an interrupted compaction is an error, not something to
@@ -209,7 +210,7 @@ var openFlagsAllowed = map[string]bool{
 // bits, not intent: it is the bit that refuses to replace anything, and a key that left
 // it out would excuse the day someone drops it.
 var journalOpenKeys = map[string]bool{
-	"sys_linux.go:O_APPEND|O_CREAT|O_WRONLY#1": true,
+	"sys_linux.go:O_APPEND|O_CREAT|O_RDWR#1": true,
 }
 
 var compactOpenKeys = map[string]bool{
