@@ -534,8 +534,8 @@ MUTANTS = [
     # The units of FR-55 are three and each is a different length of time; reading one as
     # another makes the filter mean something the user did not write.
     ("M82-purge-reads-the-hours-as-minutes", "src/purge.go",
-     "\tcase 'h':\n\t\td := d * time.Hour",
-     "\tcase 'h':\n\t\td := d * time.Minute", ""),
+     "\tcase 'h':\n\t\tscale = time.Hour",
+     "\tcase 'h':\n\t\tscale = time.Minute", ""),
     # D3-27: treating a directory as a leaf leaves the tree behind.
     ("M83-purge-walks-a-tree-ignoring-the-type-it-read", "src/purgeops.go",
      'if st.Mode&syscall.S_IFMT == syscall.S_IFDIR {',

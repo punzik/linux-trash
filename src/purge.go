@@ -43,6 +43,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -402,35 +403,24 @@ func parseOlderThan(value string) (time.Duration, bool) {
 			return 0, false
 		}
 	}
-	n, err := strconv.Atoi(digits)
-	if err != nil {
-		return 0, false
-	}
-	d := time.Duration(n)
-	if d < 0 { // the number does not fit a Duration: it is not a duration this program has
-		return 0, false
-	}
+	var scale time.Duration
 	switch unit {
 	case 'd':
-		hours := d * 24
-		if hours/24 != d { // overflowed: refusing is honest, guessing is not
-			return 0, false
-		}
-		return hours * time.Hour, true
+		scale = 24 * time.Hour
 	case 'h':
-		d := d * time.Hour
-		if int64(d)/int64(time.Hour) != int64(n) {
-			return 0, false
-		}
-		return d, true
+		scale = time.Hour
 	case 'm':
-		d := d * time.Minute
-		if int64(d)/int64(time.Minute) != int64(n) {
-			return 0, false
-		}
-		return d, true
+		scale = time.Minute
+	default:
+		return 0, false
 	}
-	return 0, false
+	n, err := strconv.ParseInt(digits, 10, 64)
+	// Check the nanosecond limit before multiplying. A wrapped negative age
+	// would put the cutoff in the future and select fresh objects.
+	if err != nil || n > math.MaxInt64/int64(scale) {
+		return 0, false
+	}
+	return time.Duration(n) * scale, true
 }
 
 // unknownBasketIDReason is the answer to an operand the journal does not hold. It says what
