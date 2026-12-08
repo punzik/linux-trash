@@ -58,7 +58,7 @@ func parseMountinfo(r io.Reader) ([]mountEntry, error) {
 	for sc.Scan() {
 		line++
 		text := sc.Text()
-		if strings.TrimSpace(text) == "" {
+		if strings.Trim(text, " ") == "" {
 			continue
 		}
 		e, err := parseMountinfoLine(text)
@@ -80,8 +80,14 @@ func parseMountinfoLine(text string) (mountEntry, error) {
 	if sep < 0 {
 		return e, fmt.Errorf("missing separator in %q", text)
 	}
-	left := strings.Fields(text[:sep])
-	right := strings.Fields(text[sep+3:])
+	left, err := splitMountinfoFields(text[:sep])
+	if err != nil {
+		return e, err
+	}
+	right, err := splitMountinfoFields(text[sep+3:])
+	if err != nil {
+		return e, err
+	}
 	if len(left) < 6 {
 		return e, fmt.Errorf("too few fields before the separator: %q", text)
 	}
@@ -89,7 +95,6 @@ func parseMountinfoLine(text string) (mountEntry, error) {
 		return e, fmt.Errorf("too few fields after the separator: %q", text)
 	}
 
-	var err error
 	if e.id, err = strconv.Atoi(left[0]); err != nil {
 		return e, fmt.Errorf("mount id: %w", err)
 	}
@@ -122,6 +127,23 @@ func parseMountinfoLine(text string) (mountEntry, error) {
 	e.fsType = right[0]
 	e.source = right[1]
 	return e, nil
+}
+
+// splitMountinfoFields splits one side of a mountinfo line on the single ASCII space
+// that separates its fields. strings.Fields is wrong here: it splits on every Unicode
+// space, and the kernel escapes only 0x20, 0x09, 0x0a and 0x5c in a path — so a mount
+// point holding U+00A0 or U+0085 would be cut in two, the field count would stop
+// matching, and one such line would make the whole table unusable (FR-29 would then be
+// skipped for every operand). An empty field is a double space, which is not a format
+// mountinfo(5) produces: the line is reported rather than guessed at.
+func splitMountinfoFields(s string) ([]string, error) {
+	fields := strings.Split(s, " ")
+	for _, f := range fields {
+		if f == "" {
+			return nil, fmt.Errorf("empty field in %q", s)
+		}
+	}
+	return fields, nil
 }
 
 // parseDev converts the "major:minor" field into the same value st_dev has, so

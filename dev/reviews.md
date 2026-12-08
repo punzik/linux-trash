@@ -89,3 +89,11 @@
 - Ревьюер: subagent (explore, ollama/deepseek-v4.1-flash:cloud)
 - Находки: blocker/major нет. Исправлены minor: исключение проверки из `--dry-run` убрано (FR-30/FR-38); поле `err` записи `error` снова содержит только причину. Отложено как note с причиной: запись X-27 в §11/`dev/deviations.md`. Прочее — note (комментарии, покрытие тестов, нестабильные `ino` на NFS).
 - Проверки: Docker `suite` (build/test/gofmt/vet) — PASS, `baseline` — 118 случаев, дрейфа нет, мутанты M113/M114 — пойманы. Логи указаны в [handoff.md](handoff.md).
+
+## v0.1.0 — разбор mountinfo и юникодные пробелы
+
+- Дата: 2026-12-08
+- Вердикт: PASS
+- Ревьюер: subagent (explore, ollama/deepseek-v4.1-flash:cloud)
+- Находки: blocker/major нет. По note добавлены проверки повреждённых пробелов и мутант M116; отложены: свидетель `mountns_test.go` с `strings.Fields` (нужной точки монтирования в наборе нет) и асимметрия для сырых табуляций в ручных таблицах.
+- Проверки: Docker `suite` — PASS, `baseline` — 118 случаев без дрейфа, M115/M116 — 2/2. Логи указаны в [handoff.md](handoff.md).

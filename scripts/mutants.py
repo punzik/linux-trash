@@ -78,6 +78,18 @@ MUTANTS = [
     ("M114-move-does-not-recheck-before-rename", "src/move.go",
      '\t\tif err := ref.checkSource(); err != nil {\n\t\t\treturn "", recordMoveFailure(journal, staged, err, err)\n\t\t}\n',
      '', ""),
+    # FR-29: strings.Fields splits on every Unicode space, but the kernel escapes only
+    # space, tab, newline and backslash in a path. One mount point holding U+00A0 would
+    # then be cut apart and the whole table rejected, silently turning the nested-mount
+    # check off for every operand.
+    ("M115-mountinfo-splits-on-unicode-whitespace", "src/mountinfo.go",
+     '\tfields := strings.Split(s, " ")',
+     '\tfields := strings.Fields(s)', ""),
+    # A line that is only non-ASCII whitespace is not a blank line: skipping it would
+    # drop a damaged line silently, the one answer a readable table must not give.
+    ("M116-mountinfo-skips-a-line-of-unicode-whitespace", "src/mountinfo.go",
+     '\t\tif strings.Trim(text, " ") == "" {',
+     '\t\tif strings.TrimSpace(text) == "" {', ""),
     ("M13-fixture-returns-shared-root", "src/move_test.go",
      "\t\treturn sub\n", "\t\treturn cand\n", ""),
     ("M14-fixture-leaves-its-dir", "src/move_test.go",

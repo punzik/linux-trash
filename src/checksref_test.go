@@ -93,6 +93,34 @@ func TestCheckOperandMountedSubtreeRefusalLeavesNoDescriptor(t *testing.T) {
 	ref.close()
 }
 
+// TestCheckOperandRefusesAMountWithNonASCIIWhitespace is FR-29 on a table the parser
+// must not lose. U+00A0 in a mount point is not escaped by the kernel, and a parser that
+// splits the line on Unicode whitespace rejects the line — and with it the whole table,
+// which turns the nested-mount check off for every operand instead of only this one.
+func TestCheckOperandRefusesAMountWithNonASCIIWhitespace(t *testing.T) {
+	root := t.TempDir()
+	operand := filepath.Join(root, "t")
+	if err := os.Mkdir(operand, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	mountPoint := operand + "/m\u00a0nt"
+	writeMountTable(t, fmt.Sprintf("1 0 %s / / rw,relatime - ext4 /dev/sda1 rw\n2 1 8:2 / %s rw,relatime - xfs /dev/sdb1 rw\n",
+		devString(mustRootDev(t, root)), mountPoint))
+
+	ref, err := checkOperand(operand, newView(t), checkPolicy{})
+	if err == nil {
+		ref.close()
+		t.Fatal("a subtree with a non-ASCII mount point inside was accepted")
+	}
+	if !strings.Contains(err.Error(), "contains mounted directory") {
+		t.Errorf("refused for the wrong reason: %s", err)
+	}
+	if ref.dirFD >= 0 {
+		t.Errorf("refused operand carries dirFD = %d", ref.dirFD)
+	}
+	ref.close()
+}
+
 // TestCheckOperandCloseDoesNotTakeStdin runs the failure the review found: closing the
 // value that came back with a refusal must leave stdin open.
 func TestCheckOperandCloseDoesNotTakeStdin(t *testing.T) {
