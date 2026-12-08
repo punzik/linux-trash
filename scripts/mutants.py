@@ -122,6 +122,12 @@ MUTANTS = [
     ("M122-journal-name-accepts-undecodable-bytes", "src/indexname.go",
      '\tif strings.ContainsRune(s, utf8.RuneError) {',
      '\tif strings.ContainsRune(s, rune(-1)) {', ""),
+    # FR-1: a move out of a directory that cannot be read is a rename of a known name,
+    # which needs search and write on the parent, not read. Opening the parent O_RDONLY
+    # refuses there where rm succeeds.
+    ("M123-move-parent-opened-for-reading", "src/checks.go",
+     '\tdirFD, err := openatDirSearch(atFDCWD, dirArg)',
+     '\tdirFD, err := openatDir(atFDCWD, dirArg, false)', ""),
     ("M13-fixture-returns-shared-root", "src/move_test.go",
      "\t\treturn sub\n", "\t\treturn cand\n", ""),
     ("M14-fixture-leaves-its-dir", "src/move_test.go",

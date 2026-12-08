@@ -85,6 +85,21 @@ func openatDir(dirFD int, name string, noFollow bool) (int, error) {
 	return int(fd), nil
 }
 
+// openatDirSearch opens a directory to be used as the dirfd of a move, without the read
+// permission that listing it would need (O_PATH|O_DIRECTORY). Renaming a known name out
+// of a directory asks the kernel for search and write on it, not read: `rm d/f` succeeds
+// where d is mode 300, and an engine that opened the parent O_RDONLY refused there with
+// "Permission denied" for a reason the user could not act on (FR-1: no undocumented
+// deviation from rm). Everything the
+// move asks of the descriptor works on an O_PATH one - readlink of /proc/self/fd, fstatat,
+// faccessat, fstatfs, a further openat and renameat2 - and the object itself is still
+// opened on its own, so no check learns less than before. The restore side keeps a readable
+// parent on purpose: it flushes that directory with fsync before the journal may say the
+// object moved (D3-4), and fsync on an O_PATH descriptor is EBADF.
+func openatDirSearch(dirFD int, name string) (int, error) {
+	return syscall.Openat(dirFD, name, oPath|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
+}
+
 // openatPathNoFollow pins one name, including a symlink itself, without
 // following it or touching the object: a FIFO or device node can be inspected
 // without activating it. Used by the purge mount check and by checkOperand,

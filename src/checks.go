@@ -249,7 +249,9 @@ func checkOperand(arg string, view *fsView, pol checkPolicy) (operandRef, error)
 	}
 
 	dirArg, name := splitOperand(arg)
-	dirFD, err := openatDir(atFDCWD, dirArg, false)
+	// Search, not read: see openatDirSearch. A parent the user may not list is still a
+	// parent a known name can be moved out of, which is what rm does too (FR-1).
+	dirFD, err := openatDirSearch(atFDCWD, dirArg)
 	if err != nil {
 		// ENOENT here means a component of the *directory* part is missing, which is
 		// the same "nothing to move" answer as a missing last component: FR-8 keys on

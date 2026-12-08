@@ -68,7 +68,9 @@ AC-24 (NFR-4): `trash` перемещает, а не удаляет. Удаля�
   «a second literal-0 renameat2 inside sys_linux.go» в
   `TestSyscallDisciplineGuardFailsOnBypasses`.
 - Другие места открытий читают: `openatDir` — `O_RDONLY|O_DIRECTORY` (с `O_NOFOLLOW` там,
-  где последний компонент не должен разрешаться), `openatReadOnly` — `O_RDONLY|O_NOFOLLOW`.
+  где последний компонент не должен разрешаться), `openatReadOnly` — `O_RDONLY|O_NOFOLLOW`,
+  `openatDirSearch` — `O_PATH|O_DIRECTORY|O_CLOEXEC` (родитель операнда: переносу нужно
+  право поиска, а не чтения, и `O_PATH` его не требует).
   Guard считает разрушительные биты, поэтому режим без них — не запись в списке, а
   обычное чтение. Каталоги корзины создаёт `mkdiratModeExact` (`mkdirat` с очищенным
   на время одного вызова umask, чтобы режим был ровно обещанный): это создание
