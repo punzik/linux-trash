@@ -81,6 +81,7 @@ scripts/gate.sh nfr9               # ≤ 500 строк на файл
 scripts/gate.sh hygiene            # проверка общих корней
 scripts/gate.sh mutants [--affected=<range>]
 scripts/gate.sh ac15               # миллион файлов
+scripts/gate.sh root               # root-only набор этапа 5, uid 0
 scripts/gate.sh disk               # fsync и NFR-2 на томе этого прогона /srv/data
 scripts/gate.sh shell              # интерактивный shell в копии дерева
 scripts/gate.sh run CMD            # произвольная команда в копии дерева
@@ -97,7 +98,10 @@ scripts/gate.sh run CMD            # произвольная команда в 
   монтируются никогда.
 - `--privileged`, loop-устройств, сети хоста: `/dev/loop*` не имеют namespace'ов и
   остаются в ядре хоста, поэтому loop не используется.
-- Root-набора: `docker run --user 0` — этап 5, только под контролем пользователя.
+- Чего в общем прогоне нет: root-набора этапа 5 — он идёт отдельным шагом
+  `scripts/gate.sh root` (`--user 0`, тот же read-only репозиторий и те же одноразовые
+  тома, кэш Go и `HOME` в `/scratch`, скип любого названного теста — красный шаг), и
+  поэтому `gate` о нём только напоминает строкой в итоге.
 - Проверки NFR-2 «красным»: порог сформулирован для HDD, гейт меряет свой том; шаг
   печатает число и вердикт, но не краснеет.
 - Живого vfat/exfat: в образе таких ФС нет; поведение закреплено текстом и тестом sticky.

@@ -139,6 +139,11 @@ MUTANTS = [
     ("M125-journal-write-failure-tolerated", "src/index.go",
      '\tif _, err := writeFD(j.fd, line); err != nil {\n\t\treturn fmt.Errorf("cannot write trash index: %w", err)\n\t}',
      '\tif _, err := writeFD(j.fd, line); err != nil && false {\n\t\treturn fmt.Errorf("cannot write trash index: %w", err)\n\t}', ""),
+    # FR-13: root is never told that a file is write-protected. No filesystem here can show it
+    # (root gets W_OK everywhere), so the decision is a function of two values and the table
+    # kills the row.
+    ("M127-root-told-a-file-is-write-protected", "src/prompt.go",
+     '\tif root {\n\t\treturn false\n\t}\n', '', ""),
     # FR-57/FR-20: --init prepares the basket of the filesystem a move will use, and the
     # move resolves the path through the kernel. Cleaning the text prepares the filesystem
     # the link sits on.

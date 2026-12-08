@@ -230,6 +230,27 @@ root-only набор этапа 5 описан в §3.
 собирается и проверяется дерево (решение пользователя, 2026-12-08, причина записана в
 NFR-5).
 
+## 3.1 Этап 5 (root-only): 5a и 5b сделаны
+
+- **ВМ для root-тестов:** одноразовая Rocky 8 (`user@localhost -p 10022`, парольный `sudo`).
+  Окружение в `/home/user/pigo`: Go 1.26.5, копия дерева, `python3.9` для `scripts/*.py`,
+  `disk.img` (ext4 на loop, `mount-disk.sh`) как дисковый scratch — без него AC-14/AC-18
+  не находят окно: tmpfs сливает журнал быстрее 200 мкс. Раннеры `run-user-tests.sh`
+  (uid 1000 в namespace с tmpfs на `/tmp`) и `run-root-tests.sh` (uid 0).
+  Набор от uid 1000 там: 921 PASS, 6 SKIP, 2 FAIL — оба падения про таблицу монтирования
+  самой машины (`binfmt_misc` под `autofs`, `/boot` на XFS), не про код. Числа — ВМ, не
+  контейнер: там тот же набор даёт `suite` PASS.
+- **5a:** шаг `scripts/gate.sh root` — `--user 0`, кэш и `HOME` в `/scratch`, набор
+  именованных тестов, скип на любой глубине (в т.ч. в подтесте) красный; в `gate` не входит.
+- **5b:** `TestRootIsNeverAskedAboutWriteProtection` (root-only) и таблица
+  `TestWriteProtectionIsRootsExemptionAndTheErrno` на чистую `protectedFrom(root, err)`:
+  живая ФС разницы между развилкой и errno-правилом не показывает (`faccessat(W_OK)` для
+  root успешен везде — проверено и на immutable-файле в ext4), поэтому решение вынесено в
+  функцию, и мутант M127 её ловит. Ревью: FAIL (major: `^--- SKIP:` не видел скип в подтесте)
+  -> PASS после правки.
+- **Дальше:** 5c (AC-12 e2e чужая корзина, `--init` на чужой uid) и 5d (FR-29: точка
+  монтирования внутри дерева — только на ВМ, в контейнере нет `CAP_SYS_ADMIN`).
+
 ## 3. Отложено в этап 5 (не поднимать как новые находки)
 
 - **Root-only набор (D4-2, D4-3):** AC-6 под root, FR-13 root-ветка, e2e
@@ -271,6 +292,7 @@ NFR-5).
 scripts/gate.sh build        # пересобрать образ после правки scripts/Dockerfile
 scripts/gate.sh gate         # весь гейт, один итог
 scripts/gate.sh suite        # gofmt, vet, build, go test -count=1
+scripts/gate.sh root         # root-only набор этапа 5 (uid 0); скип здесь красный
 scripts/gate.sh test2        # -count=2 и -shuffle=on
 scripts/gate.sh crash        # AC-14; SKIP здесь красный
 scripts/gate.sh mutants      # матрица мутантов

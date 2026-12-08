@@ -71,6 +71,9 @@
 #   mutants [names...] scripts/mutants.py; --affected=<git range> runs the rows of the
 #                      changed files only, and says so in its header
 #   ac15               AC-15: a million-file tree moved by one rename, counted under strace
+#   root               the root-only set of stage 5 as `--user 0`; a skip is red, because
+#                      these cases only mean anything as root and skipping is how they would
+#                      pretend to have run
 #   disk               measure fsync where AC-18 looks for it, and the NFR-2 per-operand move
 #   shell              interactive shell in the copied tree (no hygiene check: it has no end)
 #   run CMD            any other command, with the tree copied first
@@ -542,7 +545,7 @@ gate_cleanup() {
 }
 
 run_container() {
-	local name=${2:-run} body=${1:-}
+	local name=${2:-run} body=${1:-} as_root=${3:-}
 	local log=
 	if [ -n "$log_dir" ] && [ "$name" != shell ]; then
 		# `none` and `off` are an opt-out, not a directory name: the variable reads like one you
@@ -589,7 +592,15 @@ exec /bin/bash"
 
 	gate_container=trash-gate-${name}-${run_id}
 	echo "container: $gate_container   (docker logs -f $gate_container)"
-	docker run -d --name "$gate_container" --label "$GATE_LABEL=$run_id" --label "$GATE_OWNER=$gate_owner" --security-opt seccomp=unconfined \
+	# A step that has to run as root says so by name: run_step passes `root` as this function's
+	# third argument, and only that argument adds the flag to this one `docker run` line. `--user
+	# 0` is what makes the FR-13/FR-26 root branches of stage 5 testable, and the container still
+	# has nothing but the read-only repository and its own disposable volumes.
+	local -a as_root_args=()
+	if [ "$as_root" = root ]; then
+		as_root_args+=(--user 0)
+	fi
+	docker run -d --name "$gate_container" ${as_root_args[@]+"${as_root_args[@]}"} --label "$GATE_LABEL=$run_id" --label "$GATE_OWNER=$gate_owner" --security-opt seccomp=unconfined \
 		--mount "type=bind,src=$repo,dst=/src,readonly,bind-recursive=disabled" \
 		--tmpfs /tmp \
 		--mount "type=volume,src=$run_scratch,dst=/scratch" \
@@ -659,7 +670,14 @@ run_step() {
 	for a in "$@"; do
 		body+=" $(printf '%q' "$a")"
 	done
-	run_container "$body" "$name"
+	# The root step is the one that asks for uid 0: the ownership checks of stage 5 mean nothing
+	# as uid 1000, and the flag is passed here rather than read from the environment so that a
+	# stray variable in the caller's shell cannot quietly turn every step into a root step.
+	if [ "$name" = root ]; then
+		run_container "$body" "$name" root
+	else
+		run_container "$body" "$name"
+	fi
 }
 
 # ---------------------------------------------------------------------------------------
@@ -674,8 +692,9 @@ _inside_step() {
 		test2) _this_test2 ;;
 		race) CC=clang go test -race -count=1 ./src/ ;;
 		corpus) _this_corpus ;;
-		retry) _require_test_pass TestCollisionRetryTakesTheNextSuffix ;;
+		retry) _require_tests_pass TestCollisionRetryTakesTheNextSuffix ;;
 		crash) _this_crash ;;
+		root) _this_root ;;
 		baseline) _this_baseline ;;
 		portbuild) bash scripts/portbuild.sh ;;
 		docrefs) python3 scripts/docrefs.py ;;
@@ -723,7 +742,7 @@ _this_suite() {
 	_check "go vet ./src" go vet ./src || st=1
 	_check "go build -o trash ./src" go build -o trash ./src || st=1
 	_check "go test ./src/ -count=1" go test ./src/ -count=1 || st=1
-	_check "AC-21a live mount boundary" _require_test_pass TestAC21aPurgeRefusesMountBoundaries || st=1
+	_check "AC-21a live mount boundary" _require_tests_pass TestAC21aPurgeRefusesMountBoundaries || st=1
 	return $st
 }
 
@@ -961,18 +980,60 @@ _this_crash() {
 	return "$rc"
 }
 
-_require_test_pass() {
-	local test=$1 out
-	out=$(mktemp /scratch/gate-output.XXXXXXXX) || return 1
-	if ! go test ./src/ -run "^${test}$" -count=1 -v >"$out" 2>&1; then
-		cat "$out"
+# _require_tests_pass runs the named tests and refuses to call the step green unless every one
+# of them passed. A pattern that matches no test exits 0, and a test that skips exits 0 too:
+# both are the shape that reports a check which did not happen. That is why the names are
+# given here rather than discovered, and why the root step of stage 5 lists its set in full.
+#
+# The skip test is not anchored at the start of the line: Go indents a subtest's verdict by four
+# spaces, so `^--- SKIP:` would let a table-row precondition skip *inside* a test count as the
+# test having run. The case that skips that way is the one stage 5 keeps producing.
+_require_tests_pass() {
+	local t out rc=0 pattern='^(' sep=
+	if [ $# -eq 0 ]; then
+		echo "gate: no test was named; a step with nothing to run is not green" >&2
 		return 1
 	fi
+	for t in "$@"; do
+		pattern+="$sep$t"
+		sep='|'
+	done
+	pattern+=')$'
+	out=$(mktemp /scratch/gate-output.XXXXXXXX) || return 1
+	if ! go test ./src/ -run "$pattern" -count=1 -v >"$out" 2>&1; then
+		rc=1
+	fi
 	cat "$out" || return 1
-	grep -q "^--- PASS: ${test} " "$out" || {
-		echo "gate: $test did not pass (skipped or missing)" >&2
+	if grep -q -- '--- SKIP: ' "$out"; then
+		echo "gate: a case skipped, and this step exists to run: $(grep -c -- '--- SKIP: ' "$out") skip(s)" >&2
+		grep -- '--- SKIP: ' "$out" | sed 's/^/gate: /' >&2
+		rc=1
+	fi
+	for t in "$@"; do
+		grep -q "^--- PASS: ${t} " "$out" || {
+			echo "gate: $t did not pass (failed, skipped or not run)" >&2
+			rc=1
+		}
+	done
+	return "$rc"
+}
+
+# The root-only set of stage 5 (dev/stage5.md). Every name here is a test that skips outside
+# root and must therefore pass inside this step; adding a case to the set means adding it here,
+# because the step proves what it ran rather than trusting the pattern to have matched.
+_this_root() {
+	# A separate Go cache and HOME: this step is root, and a root-owned entry in the cache volume
+	# the other steps share would make later unprivileged runs fail on files they cannot write.
+	export HOME=/scratch/root-home GOCACHE=/scratch/root-gocache
+	mkdir -p "$HOME" "$GOCACHE"
+	# The step's own precondition, in its own words: without this, a lost `--user 0` would surface
+	# as "a case skipped" and send the reader to the test instead of to the flag.
+	if [ "$(id -u)" != 0 ]; then
+		echo "gate: the root step is running as uid $(id -u), not 0: --user 0 did not reach the container" >&2
 		return 1
-	}
+	fi
+	_require_tests_pass \
+		TestRootIsNeverAskedAboutWriteProtection
 }
 
 _this_corpus() {
@@ -1175,6 +1236,7 @@ case ${1:-} in
 		if [ "$status" = 0 ]; then
 			echo "every step passed; the collision retry was observed"
 			echo "the mutation matrix is a separate run: scripts/gate.sh mutants"
+			echo "the root-only set of stage 5 is a separate run: scripts/gate.sh root"
 		else
 			echo "at least one step failed; the numbers above are from the container, not the host"
 		fi
@@ -1198,7 +1260,7 @@ case ${1:-} in
 		;;
 	*)
 		for known in suite test2 race corpus retry crash baseline portbuild docrefs dupecomments nfr9 ac15 hygiene \
-			mutants disk; do
+			mutants disk root; do
 			if [ "${1:-}" = "$known" ]; then
 				docker_check
 				run_step "$@"

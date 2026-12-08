@@ -98,11 +98,21 @@ func writeProtected(ref *operandRef) bool {
 	if ref.st.Mode&syscall.S_IFMT == syscall.S_IFLNK {
 		return false
 	}
-	if canWriteAnyFile() {
+	// Only EACCES means "write-protected"; see countsAsWriteProtected.
+	return protectedFrom(canWriteAnyFile(), faccessWritable(ref.dirFD, ref.name))
+}
+
+// protectedFrom is the decision both halves of FR-13 make, with the two facts it depends on as
+// arguments: whether the caller is root, and what W_OK answered. It exists because the root
+// half cannot be reached on a machine where root can write everything — the gate container and
+// an ordinary host both answer W_OK to root on any file, so a test of `writeProtected` would
+// pass with the exemption deleted — while the rule "root is never told a file is protected"
+// still has to be pinned somewhere. As a function of two values it is a table.
+func protectedFrom(root bool, accessErr error) bool {
+	if root {
 		return false
 	}
-	// Only EACCES means "write-protected"; see countsAsWriteProtected.
-	return countsAsWriteProtected(faccessWritable(ref.dirFD, ref.name))
+	return countsAsWriteProtected(accessErr)
 }
 
 // countsAsWriteProtected is the errno half of FR-13. It is a function rather than a
