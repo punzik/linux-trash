@@ -3,296 +3,281 @@
 trash \- move files to a trash directory instead of deleting them
 .SH SYNOPSIS
 .B trash
-[\fIOPTION\fR]... [\fIFILE\fR]...
-.PP
-One of \fB\-\-list\fR, \fB\-\-restore\fR, \fB\-\-purge\fR, \fB\-\-fsck\fR,
-\fB\-\-init\fR selects a basket mode; at most one mode per invocation.
+[\fIOPTION\fR]... \fIFILE\fR...
+.br
+.B trash \-\-list
+[\fIOPTION\fR]... [\fIFILTER\fR]...
+.br
+.B trash \-\-restore
+[\fIOPTION\fR]... [\fIPATH\fR]...
+.br
+.B trash \-\-purge
+[\fIOPTION\fR]... [\fIID\fR]...
+.br
+.B trash \-\-fsck
+[\fB\-\-compact\fR]
+.br
+.B trash \-\-init
+[\fB\-v\fR] \fIPATH\fR...
 .SH DESCRIPTION
 .B trash
-accepts the same options and operands as GNU
-.BR rm ,
-and returns the same exit codes \[em] the
-\fIDIFFERENCES\fR
-section below names every row where that is not so \[em] but instead of unlinking it moves each
-operand with a single
-.BR rename (2)
-into
-.I <fs-root>/.trash/<uid>/YYMMDDHHMMSS-<name>
-and records the original path in
-.I <fs-root>/.trash/<uid>/index.jsonl.
-The root of a filesystem is the mount table's answer, or the
-.I st_dev
-walk behind it; each filesystem keeps its own trash, and within it each
-user has a private
-.I <uid>
-directory (mode 0700).
+is designed as a drop-in replacement for GNU
+.BR rm .
+It accepts the same options and operands, but moves each file to a private
+directory under
+.I .trash
+at the root of its filesystem and records the original path in a journal.
+It uses a single rename for each file or directory. If the rename fails,
+.B trash
+reports the error without deleting the original.
 .PP
-Nothing is ever deleted except by
-.B \-\-purge
-(the compaction
-.B \-\-fsck \-\-compact
-rewrites the journal, not the objects).
-An operand that cannot be moved stays where it is, and the exit code says
-so. Directories are not moved by default: use
-.B \-r
-or
+Directories require
+.BR \-r ,
 .B \-R
-for a directory with its contents, or
-.B \-d
-for an empty one.
+or, if empty,
+.BR \-d .
+Moving files to the trash does not free disk space.
+Only
+.B \-\-purge
+permanently deletes files from the trash.
 .PP
-An object in the basket comes back with
-.B \-\-restore
-to the path it came from (or to \fB\-\-to=DIR\fR). The object is named either by
-the id that
-.B \-\-list
-prints, written \fB\-\-restore=ID\fR, or by its source path as an operand. The
-operand is resolved against the working directory, may be repeated, and may
-name a directory, whose entries come back; an id and a path operand in one
-invocation are refused.
-The basket is inspected with
-.B \-\-list
+The first move creates the trash directory if the filesystem root is
+writable. Otherwise, an administrator must prepare it with
+.BR \-\-init .
+Run at most one of
+.BR \-\-list ,
+.BR \-\-restore ,
+.BR \-\-purge ,
+.BR \-\-fsck ,
 and
-.BR \-\-fsck .
+.B \-\-init
+at a time. Use
+.BR \-\-option=VALUE ,
+not a space, to pass a value to a long option.
 .SH "RM-COMPATIBLE OPTIONS"
-The options below are the
-.B rm
-surface this program keeps; everything else is an extension, listed in the
-next section. Long options are not abbreviated.
+See DIFFERENCES FROM rm for exceptions. Long options cannot be abbreviated.
 .TP
 .BR \-f ", " \-\-force
-ignore nonexistent files and arguments, never prompt
+Ignore missing files and missing operands. Do not prompt before a move.
 .TP
 .B \-i
-prompt before every removal
+Prompt before each move.
 .TP
 .B \-I
-prompt once before removing more than three files, or when removing
-recursively
+Prompt once before a recursive move or when more than three operands are given.
 .TP
 .BI \-\-interactive [=WHEN]
-prompt according to WHEN: never, once (\-I), or always (\-i); without
-WHEN, always
+WHEN is \fBnever\fR, \fBonce\fR (\fB\-I\fR), or \fBalways\fR
+(\fB\-i\fR). If WHEN is omitted, prompt before each move.
 .TP
 .BR \-r ", " \-R ", " \-\-recursive
-move a directory with all its contents
+Move a directory with its contents.
 .TP
 .BR \-d ", " \-\-dir
-move empty directories
+Move empty directories.
 .TP
 .BR \-v ", " \-\-verbose
-explain what is being done
+Report each move. With \fB\-\-init\fR, report the directories created.
 .TP
 .B \-\-one\-file\-system
-refuse an operand on a different device than its parent directory
+Refuse a directory containing a mount point rather than skipping part of
+the tree as GNU \fBrm\fR does.
 .TP
 .BI \-\-preserve\-root [=all]
-refuse \[aq]/\[aq] (the default); with \[aq]all\[aq], also refuse an
-operand on its own device
+Refuse \fI/\fR (the default). With \fBall\fR, also refuse to move a directory
+recursively if it is on a different device from its parent.
 .TP
 .B \-\-no\-preserve\-root
-accepted for rm compatibility; \[aq]/\[aq] is never moved
+Accepted for compatibility. Filesystem roots are never moved.
 .TP
 .B \-\-help
-display this help and exit
+Print usage and exit.
 .TP
 .B \-\-version
-output version information and exit
+Print version information and exit.
 .SH "EXTENSIONS (not part of rm)"
-These options are not part of
-.BR rm ;
-.B rm
-rejects them as unrecognized options. The list is the one
-.B \-\-help
-prints under the same header.
 .TP
 .B \-\-list
-list the trash entries of this directory
+List trash entries from the working directory. With operands, match IDs or
+substrings of the original path. This mode does not create or change the
+trash directory.
 .TP
 .BI \-\-restore [=ID]
-move an entry back to where it came from; an operand is a source path
+Restore entries selected by ID, original path or \fB\-\-all\fR.
+See RESTORING FILES.
 .TP
 .B \-\-purge
-delete entries; the only option that deletes
+Permanently delete entries selected by ID (as operands), \fB\-\-all\fR or
+\fB\-\-older\-than\fR. See PURGING FILES.
 .TP
 .B \-\-fsck
-check the trash directories and their index
+Compare the journal with the trash on the current filesystem.
+See CHECKING THE TRASH.
 .TP
 .B \-\-init
-create a filesystem's trash directory (root)
+Create the trash directories for the filesystems containing the given paths.
+Requires root. An existing safe directory is left alone; an unsafe one is
+reported as an error. With \fB\-v\fR, print each directory created.
 .TP
 .B \-\-all
-every entry of this filesystem's trash
+With \fB\-\-list\fR, include entries from all directories on the selected
+filesystem. With \fB\-\-restore\fR or \fB\-\-purge\fR, select all live records in
+the trash on the current filesystem.
 .TP
 .BI \-\-fs= PATH
-only the filesystem PATH belongs to
+With \fB\-\-list\fR, use the filesystem containing the existing PATH.
 .TP
 .BI \-\-state= STATE
-only entries in this state
+With \fB\-\-list\fR, filter by state: \fBstaged\fR, \fBtrashed\fR,
+\fBrestored\fR, \fBpurged\fR, \fBmissing\fR, \fBerror\fR, or \fBorphan\fR.
 .TP
 .B \-\-json
-JSONL on stdout, no human-readable text
+With \fB\-\-list\fR, write one JSON object per line instead of a table.
+In \fBid\fR, \fBsrc\fR and \fBtrash\fR, each byte above 0x7F is encoded as
+\fB\eu00XX\fR. After JSON decoding, convert each code point in
+U+0080..U+00FF in these fields back to a single byte before using it as a
+filename or path. Do not encode those code points as UTF-8.
 .TP
 .BI \-\-path= SRC
-entries that came from this path or from inside it
+With \fB\-\-restore\fR, select entries whose original path is SRC or lies
+inside it.
 .TP
 .BI \-\-to= DIR
-restore into DIR, not where it came from
+With \fB\-\-restore\fR, move entries to the existing directory DIR.
 .TP
 .BI \-\-older\-than= DURATION
-entries older than DURATION
+With \fB\-\-purge\fR, select entries by the time recorded in the journal,
+not the file's modification time. Write a whole number followed by
+\fBd\fR (days), \fBh\fR (hours), or \fBm\fR (minutes), such as \fB30d\fR.
 .TP
 .B \-\-compact
-rewrite the index (with \-\-fsck)
+With \fB\-\-fsck\fR, rewrite the journal without deleting any files from
+the trash.
 .TP
 .B \-\-dry\-run
-report what would move, change nothing
+Report what would move without making changes.
 .TP
 .B \-\-allow\-mounted\-subtrees
-move a subtree with mounted directories inside
+Allow a directory to be moved with mount points inside it.
 .TP
 .B \-\-fail\-fast
-stop at the first error, skip the rest
+Stop at the first move error instead of continuing with other operands.
+.SH "RESTORING FILES"
+Run \fB\-\-restore\fR from the filesystem whose trash you want to use.
+Select entries with \fB\-\-restore=ID\fR, one or more original paths as
+operands, \fB\-\-path=SRC\fR, or \fB\-\-all\fR. Copy IDs from the
+\fB\-\-list\fR output. Do not combine an ID with a path operand. Relative
+paths are interpreted from the working directory. A directory path also
+matches entries originally inside it.
+.PP
+The original parent directory must still exist unless you supply
+\fB\-\-to=DIR\fR. DIR must be on the same filesystem. A destination inside a
+trash directory is refused, even if reached through a symbolic link. If the destination already exists,
+\fB\-f\fR tries a suffix such as \fI.restored-1\fR. Existing files are
+never overwritten. A failed restore does not stop the remaining entries.
+Successful restores produce no output.
+.SH "PURGING FILES"
+\fB\-\-purge\fR works on the trash of the working directory's filesystem.
+It asks once for confirmation and reports the number of selected entries
+and their total size. Missing files count as entries but add no bytes.
+Use \fB\-f\fR to skip confirmation. Without it, purge refuses to run when
+standard input is not a terminal.
+.PP
+Directories are deleted with their contents. Symbolic links are removed
+without following them. An error can leave a partially deleted directory.
+If a file is gone but the journal cannot be updated, run \fB\-\-fsck\fR
+to check the trash.
+.SH "CHECKING THE TRASH"
+\fB\-\-fsck\fR reports missing objects, objects with no active record
+(\fBorphan\fR), interrupted moves (\fBstaged\fR), unknown states, and
+conflicting records. Malformed journal lines are reported on standard error.
+Without \fB\-\-compact\fR, the check makes no changes. With it, the command
+drops malformed lines and records marked \fBrestored\fR or \fBpurged\fR,
+and marks missing \fBtrashed\fR entries as \fBmissing\fR.
 .SH EXIT STATUS
 .TP
 0
-success; an operand refused by a check the user declined (for example
-answering no at a question) is not an error
+Success. Declining a confirmation prompt is not an error.
 .TP
 1
-at least one operand could not be moved, or a basket mode reported a
-discrepancy or an error, or the command line itself was wrong; the message
-names what failed and, for the basket modes, the exit code says that not
-everything asked for was done
+An operation failed, the command line was invalid, or \fB\-\-fsck\fR
+reported a problem.
 .TP
 130
-interrupted: SIGINT or SIGTERM ends the run with 130 \[em] the rename in flight
-completes, because it is atomic, the rest of the operands are not processed
-and the earlier moves are kept; a signal during a question leaves the object
-not moved; the shell sees the same 130 it sees when
-.B rm
-dies on a signal
+A move was interrupted by SIGINT or SIGTERM. A rename already in progress
+is not interrupted, and completed moves are not undone. A signal while
+waiting for a reply to a prompt leaves that file in place.
 .SH ENVIRONMENT
-Three variables exist, all of them off by default: an unset or empty variable
-changes nothing. A malformed value is an error for
-.B TRASH_DIRNAME
-and
-.BR TRASH_FORCE_UID ;
-.B TRASH_MOUNTINFO
-that cannot be read is not an error: the run falls back to the device rule
-and warns once (see below). All three are test hooks, not features: they
-exist so that tests can exercise the per-filesystem layout without changing
-the process identity or the machine.
+These variables are intended for tests. An unset or empty value uses the
+default. Invalid values for \fBTRASH_DIRNAME\fR and \fBTRASH_FORCE_UID\fR
+are errors.
 .TP
 .B TRASH_MOUNTINFO
-read the mount table from this file instead of
-.IR /proc/self/mountinfo
+Read the mount table from this file instead of \fI/proc/self/mountinfo\fR.
+If it cannot be read, use device IDs to find the filesystem root.
 .TP
 .B TRASH_DIRNAME
-the per-filesystem trash directory name; default
-.IR .trash
+Name of the trash directory. Default: \fI.trash\fR.
 .TP
 .B TRASH_FORCE_UID
-use the subdirectory of this uid instead of the caller's; the directory is
-still created by and owned by the real uid, and the ownership checks still
-compare against the real uid, so this cannot reach another user's basket
+Override the name of the per-user subdirectory. Ownership checks still use
+the real UID.
 .SH DIAGNOSTICS
-Messages go to stderr with the
-.IR trash:
-prefix and name the operand or the id they are about. Two of the program's
-warnings are worth knowing by their text:
+Diagnostics go to standard error with the prefix \fBtrash:\fR.
 .TP
 .B trash: warning: mount table unreadable, falling back to device rules
-the mount table could not be read (or holds nothing), so the filesystem
-root was chosen by the device rule instead; the object still goes to a
-basket the device rule names, and the run says so once. A table that
-was read but does not cover the path is not this case: the device rule is
-the next witness there, not a substitute for a broken table.
-.B rm
-has no analogue of this warning \[em] it silently uses the real table.
+The mount table could not be read or provided no entries. The command
+prints this warning once and finds the filesystem root by device ID.
+If a readable table has entries but does not cover the given path, the same
+fallback applies without this warning.
 .TP
 .B trash: warning: \fIpath\fR: filesystem \fIname\fR does not support the sticky bit
-the filesystem's on-disk format has no sticky bit, so
-.IR .trash
-under it cannot be made world-writable-with-restriction; the warning is
-printed once per filesystem the run touches (vfat, exfat).
+On vfat and exfat the trash directory cannot use the sticky bit to restrict
+who can remove entries in it. The warning appears once per filesystem
+per invocation.
 .SH "DIFFERENCES FROM rm"
-The main differences:
 .IP \[bu] 2
-The operation is a rename into the basket, not an unlink: messages say
-.I cannot move
-where
-.B rm
-says
-.IR "cannot " "remove."
-The whole tree moves with one
-.BR rename (2),
-which is why a subtree containing a mount point is refused,
-why
-.B \-\-one\-file\-system
-refuses an operand as a whole where GNU warns and skips partially,
-and why a directory without write permission is refused where
-.B rm
-removes it.
+Messages say \fIcannot move\fR where \fBrm\fR says \fIcannot remove\fR.
+A directory moves in one rename. Without the appropriate override,
+\fBtrash\fR refuses a directory containing a mount point.
+\fB\-\-one\-file\-system\fR can refuse the entire operand where GNU
+\fBrm\fR would skip part of it. A directory without write permission
+may also be refused where \fBrm\fR would remove it.
 .IP \[bu] 2
-.B \-\-no\-preserve\-root
-is accepted and has no effect: \[aq]/\[aq] is never moved, and the
-failsafe covers every filesystem root, not only
-\fI/\fR.
+\fB\-\-no\-preserve\-root\fR does not disable protection of filesystem roots.
 .IP \[bu] 2
-A filesystem that rejects
-.BR RENAME_NOREPLACE
-is refused with the kernel's answer and
-.B \-f
-does not hide it: the alternative would be the one data-loss race
-window the program is built to avoid.
+If the filesystem does not support \fBRENAME_NOREPLACE\fR, the move fails
+rather than risk overwriting an existing file. \fB\-f\fR does not suppress
+this error.
 .IP \[bu] 2
-Names are quoted with C-locale semantics: bytes above 0x7F are printed as
-.I \eNNN,
-so output is stable for scripts whatever the locale.
+File names in diagnostics are quoted as in the C locale, regardless of the
+current locale. Bytes above 0x7F are shown as \fI\eNNN\fR.
 .IP \[bu] 2
-The mount-table fallback warns where
-.B rm
-would be silent.
+An unreadable mount table produces a warning; \fBrm\fR does not emit it.
 .SH LIMITATIONS
 .IP \[bu] 2
-A basket on
-.I tmpfs
-lives as long as the mount does:
-.I tmpfs
-is an ordinary filesystem
-and is accepted, but its contents do not
-survive a reboot.
+Trash on \fItmpfs\fR is lost when the filesystem is unmounted or the
+machine reboots.
 .IP \[bu] 2
-.I vfat
-and
-.I exfat
-are supported with limits: the sticky warning above, and
-an ordinary OS error for what the filesystem cannot represent (for example
-a symlink or a fifo).
+\fIvfat\fR and \fIexfat\fR have no sticky bit. Unsupported file types,
+such as symbolic links and FIFOs, cause an operating system error.
 .IP \[bu] 2
-Operands on pseudo-filesystems are refused, and filesystem roots
-are refused:
-.I .trash
-would end up inside the tree being moved.
+Operands on pseudo-filesystems and filesystem roots cannot be moved.
 .SH FILES
 .TP
 .I <fs-root>/.trash
-the per-filesystem basket, mode 1777, owned by root (a
-.B \-\-init
-basket) or by the caller (a basket the first move created on a mount the
-caller can write); widened back to 1777 on every run that touches it
+Trash directory for the filesystem, normally mode 1777. Owned by root
+when created with \fB\-\-init\fR, or by the caller when created on the first
+move. A move sets the mode back to 1777 when needed.
 .TP
 .I <fs-root>/.trash/<uid>
-the caller's private directory, 0700, owned by the caller; a directory
-that is not the caller's is refused
+Private directory owned by the caller (mode 0700). Entries are stored as
+\fIYYMMDDHHMMSS-<name>\fR, with a suffix if needed to avoid a collision.
 .TP
 .I <fs-root>/.trash/<uid>/index.jsonl
-the journal: one JSON object per line; a move writes a
-.B staged
-record and then the
-.B trashed
-record, a restore or a purge one; the compaction rewrites the file
+Journal with one JSON object per line. A move records \fBstaged\fR, then
+\fBtrashed\fR. Restore and purge append \fBrestored\fR and \fBpurged\fR
+records, respectively.
 .SH SEE ALSO
 .BR rm (1),
 .BR rename (2),
