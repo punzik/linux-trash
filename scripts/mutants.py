@@ -106,6 +106,16 @@ MUTANTS = [
     ("M119-mkdirat-exact-leaks-the-cleared-umask", "src/sys_linux.go",
      '\tsyscall.Umask(old)\n\treturn err',
      '\t_ = old\n\treturn err', ""),
+    # FR-52/FR-53: a relative operand whose parent was removed is resolved against the
+    # working directory, or the selection names nothing and a working --to is never tried.
+    ("M120-restore-keeps-a-relative-path-whose-parent-is-gone", "src/restore.go",
+     '\t\tcwd, cwdErr := workingDirectory()\n\t\tif cwdErr != nil {\n\t\t\treturn path\n\t\t}\n\t\treturn filepath.Join(cwd, dir, name)',
+     '\t\tcwd, cwdErr := workingDirectory()\n\t\tif cwdErr != nil {\n\t\t\treturn path\n\t\t}\n\t\treturn filepath.Join(cwd, name)', ""),
+    # A cleaned ".." over a path the kernel cannot resolve is how a component that has
+    # become a symbolic link since names an object the typed path never denoted.
+    ("M121-restore-cleans-a-dot-component-of-a-gone-path", "src/restore.go",
+     '\t\tif isRootedPath(path) || hasDotComponent(dir) {',
+     '\t\tif isRootedPath(path) {', ""),
     ("M13-fixture-returns-shared-root", "src/move_test.go",
      "\t\treturn sub\n", "\t\treturn cand\n", ""),
     ("M14-fixture-leaves-its-dir", "src/move_test.go",

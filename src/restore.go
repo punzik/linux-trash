@@ -27,6 +27,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"sort"
 	"strings"
 	"syscall"
@@ -344,8 +345,14 @@ func liveRecordState(state string) bool {
 // whenever the path they typed passes through a symlink. Resolving it the way a move
 // resolves an operand (L-10) makes both sides speak the same language; a bare name is
 // resolved against the working directory, which is the point of `trash --restore notes.txt`.
-// A directory that cannot be opened leaves the value as written: the filter then matches
-// nothing, and "no such entry" is the honest answer about a path that does not exist.
+//
+// A relative path whose directory part cannot be opened is put against the working
+// directory as text, because the parent may have been removed after the object was
+// trashed and --to makes the destination the user's (FR-52, FR-53). Text is all that is
+// left once the descriptor is gone, so it is used only for plain components: a "." or
+// ".." in a path the kernel can no longer resolve is left as written, since cleaning it
+// is how a component that has become a symbolic link since would name another object. An
+// absolute path keeps the typed text, and so does a working directory that cannot be read.
 func resolveSourceFilter(path string) string {
 	dir, name := splitOperand(path)
 	if name == "" {
@@ -353,7 +360,21 @@ func resolveSourceFilter(path string) string {
 	}
 	fd, err := openatDir(atFDCWD, dir, false)
 	if err != nil {
-		return path
+		// The directory part cannot be reached through the kernel: it was removed after
+		// the object was trashed. The record holds the absolute path the move resolved,
+		// so a relative filter is put against the working directory — textually, because
+		// there is no descriptor left to ask, and with the working directory the same way
+		// L-10 puts an operand. Without --to the restore still fails on the missing
+		// parent; with it the selection is the only thing that has to be right, and
+		// leaving the typed text here made it name nothing at all (FR-52, FR-53).
+		if isRootedPath(path) || hasDotComponent(dir) {
+			return path
+		}
+		cwd, cwdErr := workingDirectory()
+		if cwdErr != nil {
+			return path
+		}
+		return filepath.Join(cwd, dir, name)
 	}
 	defer closeFD(fd)
 	if name == "." || name == ".." {
@@ -376,6 +397,18 @@ func resolveSourceFilter(path string) string {
 		return path
 	}
 	return joinOperandPath(resolved, name)
+}
+
+// hasDotComponent reports whether a path has "." or ".." as a whole component. The
+// textual fallback of resolveSourceFilter cannot resolve those the way the kernel would,
+// and a lexically cleaned answer could name an object the typed path does not denote.
+func hasDotComponent(p string) bool {
+	for _, c := range strings.Split(p, "/") {
+		if c == "." || c == ".." {
+			return true
+		}
+	}
+	return false
 }
 
 // isRootedPath is the difference between a path and a sentence about a path: FR-41 records

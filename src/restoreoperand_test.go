@@ -218,6 +218,55 @@ func TestRestorePathBareNameResolvesFromTheWorkingDirectory(t *testing.T) {
 	}
 }
 
+// TestRestoreByARelativePathWhoseParentIsGone is the other half of "the record holds an
+// absolute path" (FR-41, FR-52): the parent the operand names may have been removed after
+// the object was trashed, so the kernel cannot resolve the path any more. The filter is
+// then put against the working directory as text — with --to the destination is the
+// user's, and the selection is the only thing that has to be right. Leaving the typed
+// text made the operand name nothing at all, even though the record was one `--to` away
+// from being honoured (FR-52, FR-53).
+func TestRestoreByARelativePathWhoseParentIsGone(t *testing.T) {
+	s := newListScratch(t)
+	dir := filepath.Join(s.x, "sub")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "notes.txt"))
+	moveTo(t, dir, "notes.txt")
+	// moveTo leaves the process in dir; step out before removing it, or every later
+	// getwd in the test fails with ENOENT.
+	if err := os.Chdir(s.x); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatalf("remove %s: %v", dir, err)
+	}
+	dest := filepath.Join(s.y, "out")
+	if err := os.Mkdir(dest, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out, errOut := runFrom(t, s.x, "--restore", "sub/notes.txt", "--to="+dest)
+	if code != exitOK {
+		t.Fatalf("--restore sub/notes.txt --to exit = %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	if _, err := lstatPath(filepath.Join(dest, "notes.txt")); err != nil {
+		t.Errorf("the object did not reach --to: %v", err)
+	}
+
+	// The textual answer is only for plain components. A ".." in a path the kernel can no
+	// longer resolve is left as written: cleaning it lexically is how a component that has
+	// become a symbolic link since would name an object the typed path does not denote.
+	code, out, errOut = runFrom(t, s.x, "--restore", "sub/../sub/notes.txt", "--to="+dest)
+	if code != exitFailure {
+		t.Errorf("--restore sub/../sub/notes.txt exit = %d, want %d (stdout %q, stderr %q)",
+			code, exitFailure, out, errOut)
+	}
+	if want := "no entry recorded from 'sub/../sub/notes.txt'"; !strings.Contains(errOut, want) {
+		t.Errorf("stderr = %q, want %q", errOut, want)
+	}
+}
+
 // TestRestoreSecondRunByOperandSaysItWasAlreadyRestored is D3-21 through the operand: the
 // path is a concrete name, and the second run answers that everything recorded from it has
 // already come back rather than succeeding in silence.
