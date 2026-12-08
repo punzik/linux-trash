@@ -90,6 +90,12 @@ MUTANTS = [
     ("M116-mountinfo-skips-a-line-of-unicode-whitespace", "src/mountinfo.go",
      '\t\tif strings.Trim(text, " ") == "" {',
      '\t\tif strings.TrimSpace(text) == "" {', ""),
+    # FR-37: select picks at random when the answer and the signal are both ready, so
+    # without the second check a buffered answer moves the object and the run still ends
+    # with 130.
+    ("M117-question-accepts-an-answer-that-raced-the-signal", "src/prompt.go",
+     '\tselect {\n\tcase <-p.stop:\n\t\treturn false\n\tdefault:\n\t}\n\treturn yesnoLine(line)',
+     '\treturn yesnoLine(line)', ""),
     ("M13-fixture-returns-shared-root", "src/move_test.go",
      "\t\treturn sub\n", "\t\treturn cand\n", ""),
     ("M14-fixture-leaves-its-dir", "src/move_test.go",

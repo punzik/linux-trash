@@ -33,7 +33,9 @@ type prompter struct {
 	tty    bool          // whether stdin is a terminal, for the FR-13 question
 	o      *options      // the mode asked for by -i/-f, and -r for the wording
 	// stop is closed when the run has been told to stop (FR-37). nil means nothing will
-	// interrupt the wait, which is what a run without a signal handler wants.
+	// interrupt the wait, which is what a run without a signal handler wants. A mode that
+	// sets it must also set runState.stopped: the refusal has to reach the exit code as
+	// 130, and without the second half it reads as "the user said no" and exits 0.
 	stop <-chan struct{}
 }
 
@@ -192,6 +194,15 @@ func (p *prompter) question(text string) (bool, error) {
 // After a signal the goroutine is left reading a stdin nobody is typing into. That is
 // deliberate: the run ends with 130 immediately afterwards (FR-37), and there is no
 // second question to race this reader against.
+//
+// The two channels can be ready at the same instant — the answer was already buffered
+// when the signal arrived — and select then picks at random. consent below is what
+// settles that case: an answer is refused once the run has been told to stop. The
+// guarantee is about the signal the program has observed: between the kernel delivering
+// SIGINT and watch closing fire there is a scheduling window nothing in userspace can
+// close, so an answer arriving inside it is still accepted. A signal that arrives after
+// an accepted answer is a different fact (the question was answered): the loop stops
+// between operands, and the rename already made stays.
 func (p *prompter) answer() bool {
 	if p.stop == nil {
 		return yesno(p.in)
@@ -200,11 +211,25 @@ func (p *prompter) answer() bool {
 	go func() { lines <- readAnswerLine(p.in) }()
 	select {
 	case line := <-lines:
-		return yesnoLine(line)
+		return p.consent(line)
 	case <-p.stop:
 		// A signal is not consent: the question was not answered, so nothing moves.
 		return false
 	}
+}
+
+// consent turns a line read from stdin into the answer of FR-12 — unless the run was
+// told to stop in the meantime. It is a function rather than a condition inside answer
+// for the reason countsAsWriteProtected is one: the rule then has a test that does not
+// depend on which arm select picks. When both are ready select chooses at random, and
+// without this check half of such runs move the object and then exit 130 (FR-37).
+func (p *prompter) consent(line string) bool {
+	select {
+	case <-p.stop:
+		return false
+	default:
+	}
+	return yesnoLine(line)
 }
 
 // readAnswerLine reads the one line a question is answered with. The error is not the

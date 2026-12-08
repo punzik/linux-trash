@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"io"
 	"os"
@@ -176,6 +177,87 @@ func TestStopSignalFromARealSignal(t *testing.T) {
 	}
 	if _, err := lstatPath(victim); err != nil {
 		t.Errorf("the operand moved after the signal: %v", err)
+	}
+}
+
+// signalAnswer fires the stop channel and returns the answer in the same read: by the
+// time the line reaches answer, the run has been told to stop. That is the shape of an
+// answer that was already buffered when Ctrl-C arrived.
+type signalAnswer struct {
+	fired chan struct{}
+	once  sync.Once
+}
+
+func newSignalAnswer(fired chan struct{}) *signalAnswer {
+	return &signalAnswer{fired: fired}
+}
+
+func (a *signalAnswer) Read(p []byte) (int, error) {
+	a.once.Do(func() { close(a.fired) })
+	return copy(p, "y\n"), nil
+}
+
+func TestSignalBeatsAnAnswerThatIsAlreadyBuffered(t *testing.T) {
+	// The finding, end to end: an answer delivered together with a signal must not move
+	// anything and must end the run with 130, not 0. Which arm of answer's select wins
+	// here depends on scheduling, so what this test pins is the wiring — the question,
+	// moveOperand, the journal and the exit code. The rule itself is proved
+	// deterministically by TestConsentIsRefusedAfterTheSignal.
+	fixedMoveClock(t)
+	dir := t.TempDir()
+	victim := filepath.Join(dir, "keepme")
+	if err := os.WriteFile(victim, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	fired := make(chan struct{})
+	errOut := &bytes.Buffer{}
+	s := newRunState(interactiveOptions(), newSignalAnswer(fired), &bytes.Buffer{}, errOut)
+	defer s.close()
+	basket := installTestBasket(t, s, dir, dir)
+	s.stopped = firedStopped(fired)
+	s.prompt.stop = fired
+
+	if code := s.runOperands([]string{victim}); code != exitSignal {
+		t.Errorf("exit = %d, want %d (FR-37)", code, exitSignal)
+	}
+	if _, err := lstatPath(victim); err != nil {
+		t.Errorf("the operand moved although the signal won: %v", err)
+	}
+	if lines := journalLinesOf(t, basket); len(lines) != 0 {
+		t.Errorf("journal = %v, want nothing recorded for a run stopped by a signal", lines)
+	}
+	if strings.Contains(errOut.String(), "cannot move") {
+		t.Errorf("stderr = %q, want the question and no error line", errOut.String())
+	}
+}
+
+// alwaysYes keeps answering "y" without ever blocking: the answer of a run whose stdin
+// is already buffered when the question is asked.
+type alwaysYes struct{}
+
+func (alwaysYes) Read(p []byte) (int, error) { return copy(p, "y\n"), nil }
+
+func TestConsentIsRefusedAfterTheSignal(t *testing.T) {
+	// One layer down, where select's coin flip is the whole of the race: with the signal
+	// already fired, no answer may be taken as consent. Testing consent rather than
+	// answer is what makes the check dependable — answer's select is only guaranteed to
+	// see the answer arm once the reader's goroutine has been scheduled, and a test built
+	// on that timing would pass with the rule removed.
+	fired := make(chan struct{})
+	close(fired)
+	stopped := &prompter{in: bufio.NewReader(alwaysYes{}), o: newOptions(), stop: fired}
+	if stopped.consent(readAnswerLine(stopped.in)) {
+		t.Error("an answer was taken as consent although the signal had already fired")
+	}
+
+	// The other direction: with no signal, the same line is the answer.
+	open := &prompter{in: bufio.NewReader(alwaysYes{}), o: newOptions(), stop: make(chan struct{})}
+	if !open.consent(readAnswerLine(open.in)) {
+		t.Error("a yes was declined although no signal had arrived")
+	}
+	if open.consent("n\n") {
+		t.Error("a no was taken as consent")
 	}
 }
 
