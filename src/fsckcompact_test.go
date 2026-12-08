@@ -298,7 +298,7 @@ func TestCompactDoesNotCreateAnAbsentJournal(t *testing.T) {
 
 // TestCompactKeepsIDBytes is NFR-8 through the rewrite: the one line the compaction
 // re-encodes must give the name back byte for byte, or the compaction would corrupt
-// the very journal it cleans (the byteString convention of index.go, applied to the
+// the very journal it cleans (the byteString convention of indexname.go, applied to the
 // record the compaction writes).
 func TestCompactKeepsIDBytes(t *testing.T) {
 	s := newListScratch(t)

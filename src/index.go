@@ -9,7 +9,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-	"unicode/utf8"
 )
 
 // The metadata journal (FR-40..FR-44). One JSON object per line, appended under
@@ -57,89 +56,6 @@ type indexRecord struct {
 	Ino   uint64     `json:"ino"`
 	Nlink uint64     `json:"nlink"`
 	Err   string     `json:"err,omitempty"`
-}
-
-// byteString is a journal string that survives a round trip with *arbitrary* bytes.
-//
-// File names are byte strings (NFR-8), and a name from a latin-1 machine is not
-// valid UTF-8. encoding/json turns every byte it cannot decode into U+FFFD *while
-// writing*: the journal would silently record "caf\ufffd.txt" for a file named
-// caf\xe9.txt, and --restore could never rebuild either the name or the source path.
-// So the two fields that carry names are written through this type, which escapes
-// every byte >= 0x80 as \u00XX. The line stays valid JSON (FR-40) and decodes back
-// byte for byte, with one convention stated here because it is the whole point:
-// inside this journal an escape in U+0080..U+00FF means one byte, not a code point.
-// A file written by some other program in real UTF-8 therefore reads differently —
-// this journal is written by this program, and the reader that matters is the one
-// after a crash, where guessing wrong loses a file.
-type byteString string
-
-// MarshalJSON writes the value as a JSON string with every non-ASCII byte escaped.
-func (b byteString) MarshalJSON() ([]byte, error) {
-	out := make([]byte, 0, len(b)+8)
-	out = append(out, '"')
-	for i := 0; i < len(b); i++ {
-		c := b[i]
-		switch {
-		case c == '"':
-			out = append(out, '\\', '"')
-		case c == '\\':
-			out = append(out, '\\', '\\')
-		case c == '\n':
-			out = append(out, '\\', 'n')
-		case c == '\r':
-			out = append(out, '\\', 'r')
-		case c == '\t':
-			out = append(out, '\\', 't')
-		case c < 0x20:
-			out = append(out, fmt.Sprintf("\\u%04x", c)...)
-		case c < 0x80:
-			out = append(out, c)
-		default:
-			// One byte, not one code point: this is the convention above.
-			out = append(out, fmt.Sprintf("\\u%04x", c)...)
-		}
-	}
-	return append(out, '"'), nil
-}
-
-// UnmarshalJSON reads back what MarshalJSON wrote: the standard decoder turns
-// \u00XX into a code point, and every code point below U+0100 is put back into the
-// single byte it came from.
-func (b *byteString) UnmarshalJSON(data []byte) error {
-	var s string
-	if err := json.Unmarshal(data, &s); err != nil {
-		return err
-	}
-	*b = byteString(bytesFromCodePoints(s))
-	return nil
-}
-
-// bytesFromCodePoints maps each rune in U+0080..U+00FF to one byte and leaves
-// everything else as the UTF-8 bytes the decoder produced.
-func bytesFromCodePoints(s string) string {
-	if isASCII(s) {
-		return s
-	}
-	out := make([]byte, 0, len(s))
-	for _, r := range s {
-		if r >= 0x80 && r <= 0xff {
-			out = append(out, byte(r))
-			continue
-		}
-		enc := utf8.AppendRune(make([]byte, 0, 4), r)
-		out = append(out, enc...)
-	}
-	return string(out)
-}
-
-func isASCII(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] >= 0x80 {
-			return false
-		}
-	}
-	return true
 }
 
 // indexJournal is an open, locked append handle on one user's journal.

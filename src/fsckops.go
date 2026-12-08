@@ -72,8 +72,9 @@ func (j *fsckJournal) records() map[string]indexRecord {
 // compaction needs to write lines back. The two readers must not drift apart, and
 // keeping one parse here for --fsck while readIndex stays the reader of the other
 // modes is the smaller of the two evils: the skip rules are short enough to state in
-// one place each and pin with tests on both sides (indexbytes_test.go reads them for
-// readIndex; fsckdamage_test.go for this one).
+// one place each and pin with tests on both sides (indexbytes_test.go and
+// journaldamage_test.go read them for readIndex; fsck_test.go and fsckcompact_test.go for
+// this one).
 //
 // A journal that cannot be opened returns the error the caller reports: FR-56 rev.29
 // makes an unreadable journal a report, and "no discrepancies" would be the one

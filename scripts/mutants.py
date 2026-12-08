@@ -116,6 +116,12 @@ MUTANTS = [
     ("M121-restore-cleans-a-dot-component-of-a-gone-path", "src/restore.go",
      '\t\tif isRootedPath(path) || hasDotComponent(dir) {',
      '\t\tif isRootedPath(path) {', ""),
+    # FR-44/FR-56: encoding/json turns an undecodable byte and a lone surrogate into
+    # U+FFFD, so without the check the record names an object nobody wrote and the
+    # damage is never reported.
+    ("M122-journal-name-accepts-undecodable-bytes", "src/indexname.go",
+     '\tif strings.ContainsRune(s, utf8.RuneError) {',
+     '\tif strings.ContainsRune(s, rune(-1)) {', ""),
     ("M13-fixture-returns-shared-root", "src/move_test.go",
      "\t\treturn sub\n", "\t\treturn cand\n", ""),
     ("M14-fixture-leaves-its-dir", "src/move_test.go",
