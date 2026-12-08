@@ -19,10 +19,12 @@ package main
 // guards and the allow-lists are untouched by this mode (D3-42).
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 )
 
@@ -66,16 +68,18 @@ func initMode(o *options, _ io.Reader, stdout, stderr io.Writer) int {
 
 // initOperandRoot resolves one operand to the root of its filesystem (FR-20).
 //
-// The operand is made absolute and cleaned textually: --init creates a basket at a
-// filesystem root, so what matters is which mount table entry covers the path, and
-// that is the same textual choice the table itself makes. Symbolic links are not
-// resolved — a path through a symlink names the filesystem the link sits on, which
-// is the filesystem the operand, as written, belongs to.
+// The directory part of the operand is resolved to its real path first, because the basket
+// a later move will use is the basket of the filesystem the object is on, and checkOperand
+// reaches that place through the descriptor it opens and asks the kernel. Cleaning the text
+// instead prepared the basket of the filesystem a symbolic link *sits* on, for a move that
+// then went elsewhere (review finding of v0.1.0, "CLI и планирование"). The last component
+// stays as typed, as it does in `src` (FR-41): a symbolic link is moved as a link (FR-33),
+// so its filesystem is its parent's.
 //
-// The operand does not have to exist: the mount table answers for a path that is
-// not there yet ("--init /srv/new" prepares the filesystem where /srv/new will be),
-// and only the st_dev fallback of FR-20 needs the path to exist, in which case its
-// failure is this operand's error and no other's.
+// The operand does not have to exist: the mount table answers for a path that is not there
+// yet ("--init /srv/new" prepares the filesystem where /srv/new will be), and only the
+// st_dev fallback of FR-20 needs the path to exist, in which case its failure is this
+// operand's error and no other's.
 func initOperandRoot(op string, stderr ...io.Writer) (string, error) {
 	// An empty operand names nothing, and the move path answers it the same way
 	// (checks.go: ENOENT before a single open): resolving "" to the working directory
@@ -84,15 +88,115 @@ func initOperandRoot(op string, stderr ...io.Writer) (string, error) {
 	if op == "" {
 		return "", fmt.Errorf("cannot init %s: %s", quoteName(op), errnoReason(syscall.ENOENT))
 	}
-	abs, err := filepath.Abs(op)
+	resolved, err := initResolvePath(op)
 	if err != nil {
-		return "", fmt.Errorf("cannot resolve %s: %w", quoteName(op), err)
+		return "", err
 	}
-	sel, err := fsRootOf(filepath.Clean(abs), stderr...)
+	sel, err := fsRootOf(resolved, stderr...)
 	if err != nil {
 		return "", err
 	}
 	return sel.root, nil
+}
+
+// initResolvePath makes an operand absolute and resolves the directory part of it to its
+// real path (FR-20, FR-57). The last component stays as typed, because that is the rule the
+// move path applies to `src` (FR-41: "the directory is resolved to its real path, the last
+// component as given"): an operand that is a symbolic link is moved as a link (FR-33), so
+// the filesystem it belongs to is its parent's, and `--init link` has to prepare the basket
+// of the filesystem a later move of that same operand will use.
+//
+// The directory does not have to exist: "--init /srv/new" prepares the filesystem where
+// /srv/new will be, so the path is resolved as far as it exists and the rest is appended as
+// typed. EvalSymlinks is asked about the whole directory first, which resolves "." and
+// ".." by the kernel's rules - component by component, over the links as they are - and not
+// by filepath.Clean. Only when a component is missing does the walk start, and then a "."
+// or ".." is refused: what follows a missing component is text, and text over a name that
+// could be a link is a guess about a place (the rule restore.go applies to a relative
+// operand whose parent is gone).
+func initResolvePath(op string) (string, error) {
+	abs := op
+	if !filepath.IsAbs(abs) {
+		wd, err := workingDirectory()
+		if err != nil {
+			return "", fmt.Errorf("cannot init %s: %w", quoteName(op), err)
+		}
+		abs = joinOperandPath(wd, abs)
+	}
+	dir, name := splitOperand(abs)
+	// A last component that is a dot names a directory rather than an object, so it is
+	// resolved with the rest of the path: `--init .` prepares the filesystem of the working
+	// directory, which is the only thing it can mean.
+	if name == "." || name == ".." {
+		dir, name = joinOperandPath(dir, name), ""
+	}
+	resolved, err := resolveInitDir(dir)
+	if err != nil {
+		return "", fmt.Errorf("cannot init %s: %s", quoteName(op), err)
+	}
+	return joinOperandPath(resolved, name), nil
+}
+
+// resolveInitDir resolves an absolute directory path as far as it exists. The components
+// are taken from the typed text - not from filepath.Dir, which cleans its result and would
+// make "/data" come back as "//data" once the root was resolved - and put back together
+// with joinOperandPath, which never produces "//" (FR-20 refuses that as non-canonical).
+func resolveInitDir(dir string) (string, error) {
+	tail := ""
+	for prefix := dir; ; {
+		resolved, err := filepath.EvalSymlinks(prefix)
+		if err == nil {
+			return joinOperandPath(resolved, tail), nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			// EACCES, ELOOP, ENOTDIR: the kernel answered about the path as it is, and a
+			// textual answer would name a place this path does not reach.
+			return "", initPathError(err)
+		}
+		if prefix == "/" {
+			return "", initPathError(err)
+		}
+		i := strings.LastIndexByte(prefix, '/')
+		comp := prefix[i+1:]
+		if comp == "" {
+			// A spelling like "/a//b" has an empty component, which the kernel reads as the
+			// same directory. Stripping it here keeps it out of the tail: put back, it would
+			// make a "//" that FR-20 refuses as non-canonical.
+			prefix = prefix[:i]
+			if prefix == "" {
+				prefix = "/"
+			}
+			continue
+		}
+		if comp == "." || comp == ".." {
+			return "", fmt.Errorf("%s cannot be resolved past a component that does not exist",
+				quoteName(comp))
+		}
+		prefix = prefix[:i]
+		if prefix == "" {
+			prefix = "/"
+		}
+		if tail == "" {
+			tail = comp
+		} else {
+			tail = comp + "/" + tail
+		}
+	}
+}
+
+// initPathError renders a resolution failure the way the rest of the program prints errnos
+// ("Permission denied", not the Go path error naming the syscall that noticed). A failure
+// that is not an errno keeps its own sentence, without the name of the function that raised
+// it: "too many links" is worth reading, "EvalSymlinks: too many links" is not.
+func initPathError(err error) error {
+	if errno := errnoOf(err); errno != 0 {
+		return errors.New(errnoReason(errno))
+	}
+	var pathErr *os.PathError
+	if errors.As(err, &pathErr) {
+		return pathErr.Err
+	}
+	return err
 }
 
 // initOneRoot prepares the basket of one filesystem root and prints, under -v,

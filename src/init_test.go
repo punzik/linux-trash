@@ -26,23 +26,24 @@ import (
 )
 
 const (
-	initNSTestEnv    = "TRASH_TEST_INIT_NS_CHILD"
-	initNSTestDirEnv = "TRASH_TEST_INIT_NS_DIR"
+	rootNSTestEnv    = "TRASH_TEST_ROOT_NS_CHILD"
+	rootNSTestDirEnv = "TRASH_TEST_ROOT_NS_DIR"
 )
 
-// runInitAsRoot runs body inside a private mount namespace with a root mapping, or in
+// runAsMappedRoot runs body inside a private mount namespace with a root mapping, or in
 // this process when the namespace child has already taken over. The body is the test's
 // own: it runs as uid 0 with a mount table the kernel wrote, and whatever it mounts is
-// detached before the fixtures go.
-func runInitAsRoot(t *testing.T, body func(t *testing.T)) {
+// detached before the fixtures go. The fixture lives here, in the first test that needed
+// it; the ENOSPC test of AC-24 uses it for the same reason (a filesystem it can fill).
+func runAsMappedRoot(t *testing.T, body func(t *testing.T)) {
 	t.Helper()
-	if os.Getenv(initNSTestEnv) == "1" {
+	if os.Getenv(rootNSTestEnv) == "1" {
 		body(t)
 		return
 	}
-	if os.Getenv(initNSTestEnv) != "" {
+	if os.Getenv(rootNSTestEnv) != "" {
 		t.Fatalf("%s is set to something this test did not set: %q",
-			initNSTestEnv, os.Getenv(initNSTestEnv))
+			rootNSTestEnv, os.Getenv(rootNSTestEnv))
 	}
 	unshare := requireMountNamespace(t)
 	base, err := os.MkdirTemp("", "trash-ac12-")
@@ -56,7 +57,7 @@ func runInitAsRoot(t *testing.T, body func(t *testing.T)) {
 	})
 	cmd := exec.Command(unshare, "-m", "-r", os.Args[0],
 		"-test.run", "^"+t.Name()+"$", "-test.v", "true")
-	cmd.Env = append(os.Environ(), initNSTestEnv+"=1", initNSTestDirEnv+"="+base)
+	cmd.Env = append(os.Environ(), rootNSTestEnv+"=1", rootNSTestDirEnv+"="+base)
 	out, err := cmd.CombinedOutput()
 	if err != nil || strings.Contains(string(out), " FAIL:") {
 		t.Errorf("the namespace child failed (%v):\n%s", err, out)
@@ -79,8 +80,9 @@ func runInitAsRoot(t *testing.T, body func(t *testing.T)) {
 
 // mountTmpfs mounts a fresh tmpfs under base and returns the mount point. The mount is
 // real, the table entry is the kernel's, and fsRootOf finds it the way it finds every
-// partition — there is no synthetic table in these tests.
-func mountTmpfs(t *testing.T, base, name string) string {
+// partition — there is no synthetic table in these tests. Options go to mount(8) as they
+// are written: a size limit is how the ENOSPC test of AC-24 makes the filesystem run out.
+func mountTmpfs(t *testing.T, base, name string, opts ...string) string {
 	t.Helper()
 	dir := filepath.Join(base, name)
 	if err := os.Mkdir(dir, 0o700); err != nil {
@@ -90,7 +92,12 @@ func mountTmpfs(t *testing.T, base, name string) string {
 	if err != nil {
 		t.Skipf("mount is not available (%v): no real mount to make", err)
 	}
-	if err := exec.Command(mountBin, "-t", "tmpfs", "tmpfs", dir).Run(); err != nil {
+	args := []string{"-t", "tmpfs"}
+	if len(opts) > 0 {
+		args = append(args, "-o", strings.Join(opts, ","))
+	}
+	args = append(args, "tmpfs", dir)
+	if err := exec.Command(mountBin, args...).Run(); err != nil {
 		t.Skipf("cannot mount a tmpfs at %s in a private namespace (%v)", dir, err)
 	}
 	umountBin, err := exec.LookPath("umount")
@@ -109,10 +116,10 @@ func mountTmpfs(t *testing.T, base, name string) string {
 // filesystem: --init from uid 0 leaves `.trash` at 1777 root:root and `<uid>` at 0700,
 // says with -v what it created, and a second run changes nothing.
 func TestAC12InitMakesStickyRootOwnedBasket(t *testing.T) {
-	runInitAsRoot(t, func(t *testing.T) {
-		base := os.Getenv(initNSTestDirEnv)
+	runAsMappedRoot(t, func(t *testing.T) {
+		base := os.Getenv(rootNSTestDirEnv)
 		if base == "" {
-			t.Fatalf("%s is not set", initNSTestDirEnv)
+			t.Fatalf("%s is not set", rootNSTestDirEnv)
 		}
 		if os.Getuid() != 0 {
 			t.Fatalf("the child must run as the mapped root, got uid %d", os.Getuid())
@@ -222,10 +229,10 @@ func TestAC12InitMakesStickyRootOwnedBasket(t *testing.T) {
 // names is refused with the FR-26 message, and the refusal leaves it as it was — an
 // unsafe directory stays unsafe until its owner fixes it, and --init is not that owner.
 func TestAC12RefusesUnsafeBasket(t *testing.T) {
-	runInitAsRoot(t, func(t *testing.T) {
-		base := os.Getenv(initNSTestDirEnv)
+	runAsMappedRoot(t, func(t *testing.T) {
+		base := os.Getenv(rootNSTestDirEnv)
 		if base == "" {
-			t.Fatalf("%s is not set", initNSTestDirEnv)
+			t.Fatalf("%s is not set", rootNSTestDirEnv)
 		}
 
 		t.Run("world-writable without the sticky bit", func(t *testing.T) {

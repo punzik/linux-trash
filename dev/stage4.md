@@ -119,7 +119,7 @@ D4-4, корзина/журнал/`--purge`, env-хуки, код 130; `---presu
 | AC-21 | TestAC21PurgeRemovesTheNamedObjectAndClosesTheRecord, TestAC21PurgeOlderThanTakesOnlyWhatIsOld, TestAC21PurgeWithoutConfirmationOnNonTTYRefuses, TestPurgeOfADirectoryRemovesTheWholeTree | закрыт |
 | AC-22 | TestAC22ReportsEveryKindOfDamage, TestAC22CompactKeepsTrashedDropsSettled, TestAC22IndexNotLargerAfterCompact, TestFsckIsReadOnlyWithoutCompact | закрыт |
 | AC-23 | TestCheckOptionConflicts, TestListConflictIsAnsweredBeforeTheStageRefusal, TestHelpHidesTheTestOption | закрыт |
-| AC-24 | TestDeletionAllowListIsExact, TestDeletionSurfaceIsPinned, TestAllowlistDocMatchesTheScanner, TestMoveOnAReadOnlyFilesystemKeepsTheObject | закрыт |
+| AC-24 | TestDeletionAllowListIsExact, TestDeletionSurfaceIsPinned, TestAllowlistDocMatchesTheScanner, TestMoveOnAReadOnlyFilesystemKeepsTheObject, TestAFullFilesystemRefusesTheMoveAndKeepsTheObject | закрыт |
 | AC-25 | TestDryRunMovesNothingAndPlansTheName, TestDryRunPlansWhereOnlyTheTrashRootExists, TestDryRunRefusedOperandGetsNoPlanLine | закрыт |
 | AC-26 | TestHelpCoversEveryOption, TestVersionAndHelp, TestLeadingHyphenHint, gate step portbuild | закрыт |
 | AC-27 | TestFilesystemRefusalSaysWhichOperationWasRefused, TestFilesystemRefusalIsNotACollision, TestAJournalFailureDoesNotSwallowTheRefusal | юнит-часть закрыта; живая — если найдётся ФС без `rename2` |

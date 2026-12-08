@@ -128,6 +128,23 @@ MUTANTS = [
     ("M123-move-parent-opened-for-reading", "src/checks.go",
      '\tdirFD, err := openatDirSearch(atFDCWD, dirArg)',
      '\tdirFD, err := openatDir(atFDCWD, dirArg, false)', ""),
+    # FR-43/AC-24: a journal that could not take the record must stop the move. The row is
+    # the shape "the write failed and the move went on anyway", which the ENOSPC test sees as
+    # an object in the basket with no record explaining it.
+    # The same rule one level up: the record failed, the move went on. Only the ENOSPC test
+    # sees this one - the journal unit test never gets as far as the rename.
+    ("M126-move-goes-on-without-the-staged-record", "src/move.go",
+     '\t\tstaged, err := journal.journalStaged(rec)\n\t\tif err != nil {',
+     '\t\tstaged, err := journal.journalStaged(rec)\n\t\tif err != nil && false {', ""),
+    ("M125-journal-write-failure-tolerated", "src/index.go",
+     '\tif _, err := writeFD(j.fd, line); err != nil {\n\t\treturn fmt.Errorf("cannot write trash index: %w", err)\n\t}',
+     '\tif _, err := writeFD(j.fd, line); err != nil && false {\n\t\treturn fmt.Errorf("cannot write trash index: %w", err)\n\t}', ""),
+    # FR-57/FR-20: --init prepares the basket of the filesystem a move will use, and the
+    # move resolves the path through the kernel. Cleaning the text prepares the filesystem
+    # the link sits on.
+    ("M124-init-resolves-the-operand-by-text", "src/init.go",
+     '\t\tresolved, err := filepath.EvalSymlinks(prefix)',
+     '\t\tresolved, err := filepath.Clean(prefix), error(nil)', ""),
     ("M13-fixture-returns-shared-root", "src/move_test.go",
      "\t\treturn sub\n", "\t\treturn cand\n", ""),
     ("M14-fixture-leaves-its-dir", "src/move_test.go",
