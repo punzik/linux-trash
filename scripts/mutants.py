@@ -609,6 +609,10 @@ MUTANTS = [
     ("M28-compact-drops-trashed", "src/fsckops.go",
      '\t\tcase l.rec.State == stateRestored || l.rec.State == statePurged:\n\t\t\tchanged = true',
      '\t\tcase l.rec.State == stateRestored || l.rec.State == statePurged || l.rec.State == stateTrashed:\n\t\t\tchanged = true', ""),
+    # AC-22: ignoring the latest state resurrects an earlier row of a closed ID.
+    ("M111-compact-keeps-history-of-settled-id", "src/fsckops.go",
+     'latestState := records[id].State',
+     'latestState := l.rec.State', ""),
     # M30 (reserved since the plan): a broken line ends the check, and the rest of
     # the journal is reported as clean without having been read (FR-44).
     ("M30-fsck-stops-at-malformed", "src/fsckops.go",

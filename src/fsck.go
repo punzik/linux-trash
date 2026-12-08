@@ -109,7 +109,8 @@ func fsckMode(o *options, _ io.Reader, stdout, stderr io.Writer) int {
 		return reportError(err, stderr)
 	}
 
-	findings := fsckFindings(jl, present)
+	records := jl.records()
+	findings := fsckFindings(records, present)
 	// The report goes out before the rewrite: what the user reads is the state the
 	// run found, and the compacted journal describes the state the run leaves.
 	sort.Slice(findings, func(i, j int) bool {
@@ -123,7 +124,7 @@ func fsckMode(o *options, _ io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	if o.compact && journal != nil {
-		if err := compactIndex(dirs.uidFD, jl, present); err != nil {
+		if err := compactIndex(dirs.uidFD, jl, records, present); err != nil {
 			return reportError(err, stderr)
 		}
 	}
@@ -134,8 +135,7 @@ func fsckMode(o *options, _ io.Reader, stdout, stderr io.Writer) int {
 // discrepancy (D3-31). Both reads are relative to the per-user descriptor, so nothing
 // here walks a path (FR-27), and the id that reaches a message has passed usableObjectID
 // in the reader, which is what makes quoteName in the report enough (NFR-8).
-func fsckFindings(jl *fsckJournal, present map[string]bool) []fsckFinding {
-	records := jl.records()
+func fsckFindings(records map[string]indexRecord, present map[string]bool) []fsckFinding {
 	var out []fsckFinding
 	ids := make([]string, 0, len(records))
 	for id := range records {

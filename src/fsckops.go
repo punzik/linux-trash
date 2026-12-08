@@ -138,9 +138,10 @@ func readIndexLines(dirFD int, stderr io.Writer) (*fsckJournal, error) {
 }
 
 // compactIndex rewrites the journal under the flock the caller holds (D3-33, D3-34).
-// The rules per line: a line that did not parse or whose id cannot name an object is
-// dropped; a restored or purged line is dropped (AC-22); a trashed line whose object
-// is not in the basket is rewritten to state missing — the verdict --fsck itself
+// If the last usable record for an ID is restored or purged, drop all its lines:
+// deleting just the last one would make an earlier state current again (AC-22).
+// For other IDs, malformed and historical restored/purged lines are still dropped;
+// a trashed line whose object is absent is rewritten to missing — the verdict --fsck itself
 // would print, written where the next reader will find it. Everything else is kept
 // byte for byte, the rewrite swaps the state in the line's own bytes, and the other
 // rules only remove: the new file can never be larger than the old one (the size half
@@ -149,14 +150,18 @@ func readIndexLines(dirFD int, stderr io.Writer) (*fsckJournal, error) {
 // present is the basket directory as it was read under the same lock: the rewrite
 // judges the object's absence by it, and judging by a snapshot taken before the lock
 // would let a parallel move turn a live record into "missing" (D3-22's rule).
-func compactIndex(dirFD int, jl *fsckJournal, present map[string]bool) error {
+func compactIndex(dirFD int, jl *fsckJournal, records map[string]indexRecord, present map[string]bool) error {
 	kept := make([]journalLine, 0, len(jl.lines))
 	changed := false
 	for _, l := range jl.lines {
+		id := string(l.rec.ID)
+		latestState := records[id].State
 		switch {
+		case latestState == stateRestored || latestState == statePurged:
+			changed = true
 		case l.rec.State == stateRestored || l.rec.State == statePurged:
 			changed = true
-		case l.rec.State == stateTrashed && !present[string(l.rec.ID)]:
+		case l.rec.State == stateTrashed && !present[id]:
 			// The object is gone and the record still says it could be restored.
 			// Writing the verdict the check itself printed is the one judgement
 			// the compaction makes; the rest is removal.

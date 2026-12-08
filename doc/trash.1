@@ -196,8 +196,10 @@ to check the trash.
 (\fBorphan\fR), interrupted moves (\fBstaged\fR), unknown states, and
 conflicting records. Malformed journal lines are reported on standard error.
 Without \fB\-\-compact\fR, the check makes no changes. With it, the command
-drops malformed lines and records marked \fBrestored\fR or \fBpurged\fR,
-and marks missing \fBtrashed\fR entries as \fBmissing\fR.
+drops malformed lines and the entire history of an ID whose last record is
+\fBrestored\fR or \fBpurged\fR. If an ID was reused and its last record is
+\fBtrashed\fR, that record remains. A \fBtrashed\fR entry with no object
+is marked \fBmissing\fR.
 .SH EXIT STATUS
 .TP
 0
