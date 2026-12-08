@@ -413,8 +413,8 @@ MUTANTS = [
     # D3-17: the exit code is the union of the records' results. A run that reported success
     # after a refusal is the one output a script cannot do anything with.
     ("M62-restore-reports-success-after-a-refused-record", "src/restore.go",
-     '\treturn boolExit(failed > 0)\n}\n\n// refreshSelection',
-     '\treturn boolExit(false)\n}\n\n// refreshSelection', ""),
+     '\treturn boolExit(failed > 0)\n}\n\n// unknownIDReason',
+     '\treturn boolExit(false)\n}\n\n// unknownIDReason', ""),
     # The present flag is the directory's answer. Skipping it does not create a file — the
     # kernel refuses — but it replaces "the object is not in the basket" with an errno about
     # a path, which is the message the user cannot act on.
@@ -471,18 +471,14 @@ MUTANTS = [
     ("M70-restore-leaves-the-record-trashed", "src/restoreops.go",
      '\tif err := journal.journalCommitted(rec, stateRestored); err != nil {',
      '\tif err := journal.journalCommitted(rec, stateTrashed); err != nil {', ""),
-    # D3-22: the selection is re-resolved under the journal lock. A mutation here is a
-    # command acting on what it remembered before the lock existed, which is the shape of
-    # the race where a name has been freed and taken by an unrelated object in the meantime.
-    ("M71-refresh-selection-kept-the-record-from-before-the-lock", "src/restore.go",
-     '\t\tit.rec = rec\n\t\tit.present = present[id]',
-     '\t\tit.rec.ID = rec.ID\n\t\tit.present = present[id]', ""),
-    ("M72-refresh-selection-kept-the-object-it-thought-was-there", "src/restore.go",
-     '\t\tit.present = present[id]\n\t\trefreshed = append(refreshed, it)',
-     '\t\trefreshed = append(refreshed, it)', ""),
-    ("M73-refresh-selection-dropped-a-record-that-was-gone", "src/restore.go",
-     '\t\t\tlost = append(lost, id)\n\t\t\tcontinue',
-     '\t\t\tcontinue', ""),
+    # M71-M73 exercised the removed two-snapshot refresh. AC-20 now checks that
+    # path selection uses the locked snapshot in the first place.
+    ("M112-restore-reads-records-before-locking", "src/restore.go",
+     '\tvar lockErr error\n\tif !dirs.absent {',
+     '\tvar lockErr error\n\tif !dirs.absent {\n'
+     '\t\tstale, staleErr := readIndex(dirs.uidFD, stderr)\n'
+     '\t\treadIndex := func(int, io.Writer) (map[string]indexRecord, error) {\n'
+     '\t\t\treturn stale, staleErr\n\t\t}', ""),
     # FR-53's <N> is a count, not a decoration: the next candidate must be built from the
     # name the record carries, not from the candidate that just failed, or the third restore
     # of one basename stacks suffixes (.restored-1.restored-2) and the object lands somewhere

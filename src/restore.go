@@ -29,6 +29,7 @@ import (
 	"io"
 	"sort"
 	"strings"
+	"syscall"
 )
 
 // restoreItem is one record chosen for restoration, with the directory's answer about the
@@ -66,6 +67,11 @@ func restoreMode(o *options, _ io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 
+	// --all on an empty basket is a complete answer, unlike no selector at all.
+	if len(o.operands) == 0 && len(o.ids) == 0 && !o.all && !o.value("--path") {
+		return reportError(fmt.Errorf("--restore requires an id, a path or --all"), stderr)
+	}
+
 	// The filesystem whose basket is restored from. --fs belongs to --list (FR-50), so the
 	// working directory is the only anchor here, and it is the kernel's path rather than
 	// $PWD for the reason L-15 gives: the basket is chosen by the object the process is
@@ -92,26 +98,41 @@ func restoreMode(o *options, _ io.Reader, stdout, stderr io.Writer) int {
 	}
 	defer dirs.close()
 
-	records := map[string]indexRecord{}
-	present := map[string]bool{}
+	var journal *indexJournal
+	var records map[string]indexRecord
+	var present map[string]bool
+	var lockErr error
 	if !dirs.absent {
-		records, err = readIndex(dirs.uidFD, stderr)
-		if err != nil {
-			return reportError(err, stderr)
+		// Select and restore under the same lock (FR-43, FR-52): an ID picked by
+		// source path before the lock might now name an object from another path.
+		journal, lockErr = openExistingIndex(dirs.uidFD, dirs.uid)
+		switch {
+		case lockErr == nil:
+			defer journal.close()
+		case errors.Is(lockErr, syscall.ENOENT):
+			// An empty basket need not have an index. Do not create one.
+		case errors.Is(lockErr, syscall.EROFS), errors.Is(lockErr, syscall.EACCES), errors.Is(lockErr, syscall.EPERM):
+			// A read-only snapshot can still answer a no-op request. It cannot
+			// authorize a restore; any items from this snapshot are refused below.
+		default:
+			return reportError(lockErr, stderr)
 		}
-		present, err = basketNames(dirs.uidFD)
-		if err != nil {
-			return reportError(err, stderr)
+		if !errors.Is(lockErr, syscall.ENOENT) {
+
+			records, err = readIndex(dirs.uidFD, stderr)
+			if err != nil {
+				return reportError(err, stderr)
+			}
+			present, err = basketNames(dirs.uidFD)
+			if err != nil {
+				return reportError(err, stderr)
+			}
 		}
 	}
 
 	items, unknown, unmatchedPaths := selectRestoreItems(records, present, o)
-
-	// FR-52's own sentence, and only for a line that named no selector at all. A selector
-	// that matched nothing is a different case: --all on an empty basket is a complete
-	// answer, not a syntax problem (D3-17).
-	if len(o.operands) == 0 && len(o.ids) == 0 && !o.all && !o.value("--path") {
-		return reportError(fmt.Errorf("--restore requires an id, a path or --all"), stderr)
+	if len(items) != 0 && lockErr != nil {
+		return reportError(lockErr, stderr)
 	}
 
 	if o.all && len(items) == 0 && len(unknown) == 0 && len(unmatchedPaths) == 0 {
@@ -147,41 +168,6 @@ func restoreMode(o *options, _ io.Reader, stdout, stderr io.Writer) int {
 		diagf(stderr, "%s", (&restoreFailure{id: id, reason: unknownIDReason(id)}).Error())
 		failed++
 	}
-	if len(items) == 0 {
-		return boolExit(failed > 0)
-	}
-
-	journal, err := openIndex(dirs.uidFD, dirs.uid)
-	if err != nil {
-		return reportError(err, stderr)
-	}
-	defer journal.close()
-
-	// The selection above came from a snapshot taken before this lock existed, and a parallel
-	// command could have changed the basket inside that window. The move re-reads the journal
-	// under the lock for the same reason (FR-32's collision retry re-checks the basket after
-	// taking it), and a mode that writes cannot be the one that skips the rule: acting on
-	// stale knowledge here would move whatever now holds the name of a record that has since
-	// been restored. So the journal and the basket are read again under the lock and every
-	// selection is re-resolved against what is there now (D3-22). Diagnostics are not printed
-	// twice — the read above already told the user what is wrong with the file.
-	live, rereadErr := readIndex(dirs.uidFD, io.Discard)
-	if rereadErr != nil {
-		return reportError(fmt.Errorf("cannot read %s under the lock: %w",
-			quoteName(dirs.uidPath+"/"+indexName), rereadErr), stderr)
-	}
-	nowPresent, presentErr := basketNames(dirs.uidFD)
-	if presentErr != nil {
-		return reportError(fmt.Errorf("cannot read %s under the lock: %w",
-			quoteName(dirs.uidPath), presentErr), stderr)
-	}
-	var lost []string
-	items, lost = refreshSelection(items, live, nowPresent)
-	for _, id := range lost {
-		diagf(stderr, "%s", (&restoreFailure{id: id, reason: unknownIDReason(id)}).Error())
-		failed++
-	}
-
 	for _, it := range items {
 		if err := restoreOne(it, dirs, journal, o); err != nil {
 			var f *restoreFailure
@@ -196,33 +182,6 @@ func restoreMode(o *options, _ io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 	return boolExit(failed > 0)
-}
-
-// refreshSelection re-resolves the selection against a snapshot taken under the journal lock
-// (D3-22). The ids are what the user asked for and are not chosen again here — only what each
-// of them turns out to be. A record the journal no longer holds is reported as the unknown id
-// it now is, because that is the truth about the basket now; every other record is handed to
-// the write side as the fresh one, so the state gate judges the current journal rather than
-// the memory of a command that started before it changed. That is what closes the window
-// where an object was restored by something else and the name was then taken by a new object:
-// the fresh record says `restored`, and a settled record is refused.
-func refreshSelection(items []restoreItem, records map[string]indexRecord,
-	present map[string]bool) ([]restoreItem, []string) {
-
-	refreshed := make([]restoreItem, 0, len(items))
-	var lost []string
-	for _, it := range items {
-		id := string(it.rec.ID)
-		rec, ok := records[id]
-		if !ok {
-			lost = append(lost, id)
-			continue
-		}
-		it.rec = rec
-		it.present = present[id]
-		refreshed = append(refreshed, it)
-	}
-	return refreshed, lost
 }
 
 // unknownIDReason is the answer to an id the journal does not hold. An id never contains a

@@ -418,6 +418,12 @@ func openatReadOnly(dirFD int, name string) (int, error) {
 	return int(fd), nil
 }
 
+// openatExistingJournal opens the same append-only handle without creating a journal.
+// This is entry `sys_linux.go:O_APPEND|O_RDWR#3` in dev/allowlist.md.
+func openatExistingJournal(dirFD int, name string) (int, error) {
+	return syscall.Openat(dirFD, name, syscall.O_RDWR|syscall.O_APPEND|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+}
+
 // flockExclusive takes the writer lock of the journal (FR-43). It blocks until the
 // lock is free; closing the descriptor releases it, which is why there is no unlock
 // function left to forget.

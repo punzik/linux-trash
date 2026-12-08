@@ -163,7 +163,7 @@ func openIndex(dirFD, uid int) (*indexJournal, error) {
 	// fsync'd, the directory was not).
 	_, statErr := fstatAt(dirFD, indexName)
 	creating := statErr == syscall.ENOENT
-	fd, err := lockNamedJournal(dirFD)
+	fd, err := lockNamedJournal(dirFD, openatJournal)
 	if err != nil {
 		return nil, err
 	}
@@ -184,6 +184,15 @@ func openIndex(dirFD, uid int) (*indexJournal, error) {
 			closeFD(fd)
 			return nil, fmt.Errorf("cannot flush the directory of %s: %w", quoteName(indexName), err)
 		}
+	}
+	return &indexJournal{fd: fd, uid: uid, now: trashTime}, nil
+}
+
+// openExistingIndex locks a journal for restore without creating it or changing its mode.
+func openExistingIndex(dirFD, uid int) (*indexJournal, error) {
+	fd, err := lockNamedJournal(dirFD, openatExistingJournal)
+	if err != nil {
+		return nil, err
 	}
 	return &indexJournal{fd: fd, uid: uid, now: trashTime}, nil
 }
@@ -211,10 +220,10 @@ var errJournalRenamed = errors.New("the journal name moved under the lock")
 // name cannot move again, so comparing the descriptor with the name after the flock
 // settles the question: match, and the lock is on the live journal; mismatch, close
 // and take it again.
-func lockNamedJournal(dirFD int) (int, error) {
+func lockNamedJournal(dirFD int, openJournal func(int, string) (int, error)) (int, error) {
 	var moved error
 	for tries := journalLockTries; tries > 0; tries-- {
-		fd, err := openatJournal(dirFD, indexName)
+		fd, err := openJournal(dirFD, indexName)
 		if err != nil {
 			return -1, fmt.Errorf("cannot open %s: %w", quoteName(indexName), err)
 		}

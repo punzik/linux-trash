@@ -199,6 +199,8 @@ var openFlagsAllowed = map[string]bool{
 	// occurrence #2 because the journal open above is the first destructive open of
 	// this file.
 	"sys_linux.go:O_CREAT|O_EXCL|O_WRONLY#2": true,
+	// Restore opens an existing journal for append without O_CREAT or O_TRUNC.
+	"sys_linux.go:O_APPEND|O_RDWR#3": true,
 }
 
 // journalOpenKeys and compactOpenKeys are the reviewed sets the rule above is held to:
@@ -211,6 +213,7 @@ var openFlagsAllowed = map[string]bool{
 // it out would excuse the day someone drops it.
 var journalOpenKeys = map[string]bool{
 	"sys_linux.go:O_APPEND|O_CREAT|O_RDWR#1": true,
+	"sys_linux.go:O_APPEND|O_RDWR#3":         true,
 }
 
 var compactOpenKeys = map[string]bool{
