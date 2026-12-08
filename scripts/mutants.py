@@ -139,6 +139,13 @@ MUTANTS = [
     ("M125-journal-write-failure-tolerated", "src/index.go",
      '\tif _, err := writeFD(j.fd, line); err != nil {\n\t\treturn fmt.Errorf("cannot write trash index: %w", err)\n\t}',
      '\tif _, err := writeFD(j.fd, line); err != nil && false {\n\t\treturn fmt.Errorf("cannot write trash index: %w", err)\n\t}', ""),
+    # FR-26: the <uid> directory must be ours, or the basket of another user is read and
+    # written as if it were ours. The matrix runs unprivileged, where the e2e case of stage 5c
+    # skips (nobody there can own a directory), so the kill is its unit table
+    # TestCheckPerUserStatBranches; without that table the row survived.
+    ("M128-foreign-uid-directory-accepted", "src/trashsafety.go",
+     '\tif int(st.Uid) != owner {\n\t\treturn unsafeTrashDirError(path, fmt.Sprintf("owner is uid %d", st.Uid))\n\t}\n',
+     '', ""),
     # FR-13: root is never told that a file is write-protected. No filesystem here can show it
     # (root gets W_OK everywhere), so the decision is a function of two values and the table
     # kills the row.

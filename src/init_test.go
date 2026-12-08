@@ -348,6 +348,60 @@ func TestCheckTrashRootStatOwnerBranch(t *testing.T) {
 	}
 }
 
+// TestCheckPerUserStatBranches is FR-26 for `<trash>/<uid>` as a unit, the sibling of the
+// root-directory branch above: the check itself, with a stat the kernel would have written.
+// The owner half has an e2e form as well — the root-only case of stage 5c in
+// rootowner_test.go — but that one cannot run below root, so the branch that decides it is
+// pinned here, where the suite and the mutation matrix both see it.
+func TestCheckPerUserStatBranches(t *testing.T) {
+	const dir, link = syscall.S_IFDIR, syscall.S_IFLNK
+	mine := syscall.Stat_t{Mode: dir | perUserMode, Uid: uint32(os.Getuid())}
+	for _, tc := range []struct {
+		name string
+		st   syscall.Stat_t
+		want string
+	}{
+		{name: "ours at 0700", st: mine},
+		{
+			name: "owned by another uid",
+			st:   syscall.Stat_t{Mode: dir | perUserMode, Uid: 1001},
+			want: "owner is uid 1001",
+		},
+		{
+			name: "a symbolic link",
+			st:   syscall.Stat_t{Mode: link | perUserMode, Uid: uint32(os.Getuid())},
+			want: "symbolic link",
+		},
+		{
+			name: "not a directory",
+			st:   syscall.Stat_t{Mode: syscall.S_IFREG | perUserMode, Uid: uint32(os.Getuid())},
+			want: "not a directory",
+		},
+		{
+			name: "the wrong mode",
+			st:   syscall.Stat_t{Mode: dir | 0o750, Uid: uint32(os.Getuid())},
+			want: "mode is 750, want 700",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := checkPerUserStat("/x/.trash/0", tc.st, os.Getuid())
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("refused: %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("accepted, want the FR-26 refusal naming %q", tc.want)
+			}
+			if !strings.Contains(err.Error(), "unsafe trash directory") ||
+				!strings.Contains(err.Error(), tc.want) {
+				t.Errorf("error = %q, want the FR-26 message naming %q", err, tc.want)
+			}
+		})
+	}
+}
+
 // TestAC12RefusesNonRoot is the refusal D3-41 puts before the first syscall: the
 // unprivileged run of the suite is exactly the run FR-57 excludes, and the refusal must
 // leave no basket behind — on a directory the caller owns, mkdirat would succeed and

@@ -1033,7 +1033,8 @@ _this_root() {
 		return 1
 	fi
 	_require_tests_pass \
-		TestRootIsNeverAskedAboutWriteProtection
+		TestRootIsNeverAskedAboutWriteProtection \
+		TestAC12RefusesABasketOfAnotherOwner
 }
 
 _this_corpus() {
