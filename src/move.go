@@ -86,6 +86,11 @@ type runBasket struct {
 	// warnedSticky makes the §8 sticky warning appear once per filesystem rather
 	// than once per operand.
 	warnedSticky bool
+	// claimed is what --dry-run has already planned into this basket (FR-38). The real
+	// run puts the earlier operand there, so a later one with the same base name finds
+	// the name taken; a plan that probed only the disk would name the same path twice.
+	// Nil for every run that moves.
+	claimed map[string]bool
 }
 
 func newRunState(o *options, stdin io.Reader, stdout, stderr io.Writer) *runState {

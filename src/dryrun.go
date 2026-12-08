@@ -24,28 +24,28 @@ func (s *runState) planOperand(ref *operandRef, b *runBasket) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", quoteName(ref.arg), err)
 	}
-	if b.dirs.absent {
-		// No basket, so nothing to collide with and the base name is the plan. The real
-		// run would create <trash>/<uid> at this point; the dry run reports what would go
-		// into it instead (FR-38, rev.27).
-		return s.reportPlan(ref, b, base), nil
-	}
-
 	// The probe is the real one: planning a name an existing basket already holds would
 	// report a move that cannot happen. What is missing compared to moveToBasket is
-	// everything after the probe - the staged record and the rename.
-	uidFD := b.dirs.uidFD
+	// everything after the probe - the staged record and the rename - and one thing more:
+	// a name this run planned for an earlier operand is taken too, because the real run
+	// would have put that operand there. Without it two operands of one invocation carry
+	// the same plan while the move would suffix the second (FR-31, FR-38).
 	for n := 0; ; n++ {
 		name, ok := collisionName(base, n, b.nameMax)
 		if !ok {
 			return "", &operandError{arg: ref.arg,
 				reason: fmt.Sprintf("no free name left in %s", quoteName(b.dirs.uidPath))}
 		}
-		switch _, err := fstatAt(uidFD, name); {
-		case err == nil:
+		if b.claimed[name] {
 			continue
-		case errnoOf(err) != syscall.ENOENT:
-			return "", &operandError{arg: ref.arg, errno: errnoOf(err)}
+		}
+		if !b.dirs.absent {
+			switch _, err := fstatAt(b.dirs.uidFD, name); {
+			case err == nil:
+				continue
+			case errnoOf(err) != syscall.ENOENT:
+				return "", &operandError{arg: ref.arg, errno: errnoOf(err)}
+			}
 		}
 		return s.reportPlan(ref, b, name), nil
 	}
@@ -56,6 +56,10 @@ func (s *runState) planOperand(ref *operandRef, b *runBasket) (string, error) {
 // wrote it rather than as the checks resolved it: the line is meant to be read against
 // the argument list.
 func (s *runState) reportPlan(ref *operandRef, b *runBasket, name string) string {
+	if b.claimed == nil {
+		b.claimed = map[string]bool{}
+	}
+	b.claimed[name] = true
 	dst := joinOperandPath(b.dirs.uidPath, name)
 	diagf(s.stderr, "(dry-run) %s -> %s", quoteName(ref.arg), quoteName(dst))
 	return dst

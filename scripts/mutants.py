@@ -266,9 +266,15 @@ MUTANTS = [
      '\tcase d.trashFD >= 0:\n\t\treturn d.trashFD, d.trashPath',
      '\tcase d.trashFD >= 0 && false:\n\t\treturn d.trashFD, d.trashPath', ""),
     ("2e-m8-plan-probes-an-absent-basket", 'src/dryrun.go',
-     '\tif b.dirs.absent {', '\tif false {', ""),
+     '\t\tif !b.dirs.absent {', '\t\tif true {', ""),
     ("2e-m9-plan-ignores-taken-names", 'src/dryrun.go',
-     '\t\tcase err == nil:\n\t\t\tcontinue\n', '\t\tcase false:\n\t\t\tcontinue\n', ""),
+     '\t\t\tcase err == nil:\n\t\t\t\tcontinue\n',
+     '\t\t\tcase false:\n\t\t\t\tcontinue\n', ""),
+    # FR-38: a name this run already planned is taken, because the real run would have put
+    # the earlier operand there. Without the row two operands of one invocation carry one
+    # plan while the move suffixes the second (FR-31).
+    ("2e-m12-plan-forgets-what-the-run-claimed", 'src/dryrun.go',
+     '\t\tif b.claimed[name] {\n\t\t\tcontinue\n\t\t}\n', '', ""),
     # Both verdicts of lookUpDir at once. Removing only one of them is an equivalent
     # mutant and survives: the function inspects the name with lstat semantics and then the
     # object it opened, and for a run with nothing racing it both questions get the same

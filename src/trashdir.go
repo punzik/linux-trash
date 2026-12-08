@@ -271,9 +271,11 @@ func lookUpDir(dirFD int, name, displayPath string, check func(string, syscall.S
 // created: a run that reports what would move must not itself move or make anything.
 //
 // A missing component is the answer, not a failure - dirs.absent says so, and the
-// caller plans without probing for collisions, because where there is no basket there
-// is also nothing to collide with. That is the whole reason dry-run gets its own
-// opener: sharing openTrashDirs would have meant sharing its mkdir.
+// caller does not probe such a basket for collisions, because it holds nothing that could
+// collide. Names this run has already planned are still skipped there: the real run would
+// have put the earlier object into the directory it creates for the first operand (FR-38).
+// That is the whole reason dry-run gets its own opener: sharing openTrashDirs would have
+// meant sharing its mkdir.
 func openTrashDirsReadOnly(fsRoot string) (*trashDirs, error) {
 	if err := checkCanonicalPath(fsRoot); err != nil {
 		return nil, err
