@@ -12,11 +12,10 @@ import (
 // FR-32), and the two-phase journal plus the one rename that perform it (FR-30,
 // FR-42).
 //
-// Everything here works on the operandRef that checkOperand produced: the same
-// directory descriptor that answered the lstat answers the rename, so the object that
-// was checked is the object that moves (NFR-3, FR-27). Nothing in this file resolves a
-// path again, and nothing here copies: the only move is a rename into the basket of
-// the operand's own filesystem (FR-30).
+// The rename uses the same parent descriptor as the checks and rechecks the
+// name against the pinned source inode (FR-30). Linux cannot make that check
+// atomic with renameat2: the last component can still change between the two.
+// The only move is a rename into the basket of the operand's own filesystem.
 //
 // The journal is opened per operand and held across the rename, so one operand's
 // staged and trashed records are written under one flock (FR-43). It is deliberately
@@ -27,19 +26,21 @@ import (
 // basket, with the journal written on both sides of the rename (FR-42). Every
 // decision that could destroy something is taken here, in one place, in this order:
 //
-//   1. the checks of substage 1c1 (checkOperand);
+//   1. the checks of substage 1c1 (checkOperand), which also pin the checked inode;
 //   2. FR-9: does this kind of object move with these flags;
 //   3. FR-13: would a question be needed here;
-//   4. the basket of the operand's own filesystem, with the mode and ownership checks
+//   4. FR-30: does the source name still name the pinned inode — asked here, after the
+//      question, and again before every rename attempt below;
+//   5. the basket of the operand's own filesystem, with the mode and ownership checks
 //      of FR-25/FR-26 and the name limit of the *destination* filesystem (FR-31) —
 //      this is the first step that may create anything;
-//   5. the device of that basket against the device of the object (FR-21) — the root
+//   6. the device of that basket against the device of the object (FR-21) — the root
 //      passed the same comparison in the checks, but ".trash" itself can be a mount
 //      point, and the only destination that matters is the one the rename will use;
-//   6. a name, then the staged record, then the rename, then the trashed record.
+//   7. a name, then the staged record, then the rename, then the trashed record.
 //
-// Nothing between 1 and 5 writes to the operand or to the filesystem. Steps 1, 2, 3 and
-// 5 are refusals, and a refusal leaves the tree exactly as it was, without a trash
+// Nothing between 1 and 6 writes to the operand or to the filesystem. Steps 1, 2, 3, 4 and
+// 6 are refusals, and a refusal leaves the tree exactly as it was, without a trash
 // directory that nothing was ever moved into.
 
 // runState is the operand loop shared state: the options, the outputs, one clock
@@ -198,6 +199,10 @@ func (s *runState) moveOperand(arg string) (string, error) {
 	if !asked {
 		return "", errDeclined
 	}
+	// The answer may have taken a while, and the tree is not frozen meanwhile.
+	if err := ref.checkSource(); err != nil {
+		return "", err
+	}
 
 	b, err := s.basketFor(ref.root.root)
 	if err != nil {
@@ -262,6 +267,21 @@ func journalFailureError(opErr error, journalErr error) error {
 	return fmt.Errorf("%w (and the index could not be updated: %s)", opErr, journalErr)
 }
 
+// checkSource refuses a name that no longer refers to the checked inode. fstatAt
+// does not follow a final symlink, just like the open that pinned the operand. The
+// name is never empty: a spelling of "/" has none, and FR-23 refuses it before the
+// engine runs.
+func (r *operandRef) checkSource() error {
+	st, err := fstatAt(r.dirFD, r.name)
+	if err != nil {
+		return &operandError{arg: r.arg, errno: errnoOf(err)}
+	}
+	if st.Dev != r.st.Dev || st.Ino != r.st.Ino {
+		return &operandError{arg: r.arg, reason: "source was replaced after it was checked"}
+	}
+	return nil
+}
+
 // moveToBasket picks the name and performs the two-phase move (FR-42). The journal is
 // opened once and held across the rename: the staged record and the rename belong to
 // one operation, and FR-43 puts both under the same lock.
@@ -302,8 +322,11 @@ func (s *runState) moveToBasket(ref *operandRef, b *runBasket) (string, error) {
 			// has been touched at this point.
 			return "", err
 		}
-		// The same descriptor the checks used, so this rename moves the object
-		// that was checked (NFR-3).
+		// The journal lock and the staged fsync can both take time. Recheck
+		// after them, on every attempt, as close to the rename as possible.
+		if err := ref.checkSource(); err != nil {
+			return "", recordMoveFailure(journal, staged, err, err)
+		}
 		rerr := renameNoReplace(ref.dirFD, ref.name, uidFD, name)
 		if rerr == nil {
 			if cerr := journal.journalCommitted(staged, stateTrashed); cerr != nil {
@@ -326,22 +349,38 @@ func (s *runState) moveToBasket(ref *operandRef, b *runBasket) (string, error) {
 			// refusal of the flag never reaches this line (X-13).
 			continue
 		}
-		// FR-42: the failure is recorded with the reason, so the journal explains the
-		// staged record instead of leaving it dangling.
-		if ferr := journal.journalFailed(staged, rerr); ferr != nil {
-			// The operand's own reason stays the headline; the journal problem is
-			// named next to it, because a staged record left behind is work for
-			// --fsck and the user must know it exists. The composition is
-			// journalFailureError, whose rule is tested in refusal_test.go.
-			return "", journalFailureError(failure, ferr)
-		}
-		return "", failure
+		return "", recordMoveFailure(journal, staged, rerr, failure)
 	}
 }
 
-// record is the FR-41 record of one operand. The identity values come from the lstat
-// the checks took, so the journal describes the object that was moved rather than
-// whatever is at the same path by the time the journal is written.
+// recordMoveFailure settles a staged record without hiding the operand's error (FR-42).
+// The record's err field carries the bare reason, as every other state=error record
+// does (the OS errno, or the sentence without the "cannot move 'x'" prefix that the
+// user-facing message adds).
+func recordMoveFailure(journal *indexJournal, staged indexRecord, cause, failure error) error {
+	if err := journal.journalFailed(staged, journalCause(cause)); err != nil {
+		return journalFailureError(failure, err)
+	}
+	return failure
+}
+
+// journalCause is the reason a record keeps: an errno stays an errno, and a refusal
+// with its own wording loses only the quoting the message adds.
+func journalCause(err error) error {
+	var oe *operandError
+	if errors.As(err, &oe) {
+		if oe.reason != "" {
+			return errors.New(oe.reason)
+		}
+		if oe.errno != 0 {
+			return oe.errno
+		}
+	}
+	return err
+}
+
+// record is the FR-41 record of one operand. Its identity comes from the checked
+// inode, not from resolving the source name again.
 func (s *runState) record(ref *operandRef, name string) indexRecord {
 	st := ref.st
 	return indexRecord{

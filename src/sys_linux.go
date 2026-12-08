@@ -85,8 +85,11 @@ func openatDir(dirFD int, name string, noFollow bool) (int, error) {
 	return int(fd), nil
 }
 
-// openatPathNoFollow pins the resolved object, including a symlink itself, for
-// the purge mount check. It can inspect a FIFO or device without activating it.
+// openatPathNoFollow pins one name, including a symlink itself, without
+// following it or touching the object: a FIFO or device node can be inspected
+// without activating it. Used by the purge mount check and by checkOperand,
+// which holds the descriptor so the checked inode cannot be freed and its
+// number reused while the move is still deciding.
 func openatPathNoFollow(dirFD int, name string) (int, error) {
 	return syscall.Openat(dirFD, name, oPath|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 }

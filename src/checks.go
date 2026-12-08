@@ -18,12 +18,11 @@ import (
 // pseudo-filesystem *and* has mounts inside, the message the user reads depends on
 // which of the two ran first.
 //
-// The operand is handled as a *directory descriptor plus a name*, not as a path: the
-// containing directory is opened once, and both the `lstat` that classifies the object
-// and the `renameat2` that moves it refer to that descriptor. Re-resolving the path
-// between the check and the operation is what lets a component swapped in between the
-// two redirect the operation somewhere else (NFR-3, the same reason FR-27 puts the
-// basket behind descriptors).
+// The parent directory is opened once for both the checks and the rename, so
+// replacing a path component cannot redirect the operation to another parent.
+// A second descriptor pins the checked inode: without it the inode could be freed
+// and its number reused, and an fstat by name would then match an unrelated object.
+// That is what makes the dev/ino re-check before the rename mean something.
 //
 // Two limitations are deliberate, because both would otherwise be discovered by a user
 // in the field:
@@ -102,8 +101,7 @@ func (v *fsView) travelsInside(path string) ([]mountEntry, error) {
 }
 
 // operandRef is one operand that passed every check, with everything the engine needs
-// already measured. The zero value is not usable; close releases the descriptor on
-// every path that obtained one.
+// already measured. The zero value is not usable.
 type operandRef struct {
 	// arg is the operand as the user typed it: messages quote that (FR-6), while
 	// path is what the journal records (FR-41).
@@ -112,23 +110,24 @@ type operandRef struct {
 	name string // the last component, exactly as given (FR-41: not resolved)
 	path string // dir + "/" + name: the object itself
 
-	// dirFD is the open containing directory and the olddirfd of the rename, so the
-	// object that was checked is the object that is moved.
-	dirFD int
-	st    syscall.Stat_t // lstat of the object, never of what a symlink points at
-	root  fsRootSelection
+	dirFD    int            // containing directory, also olddirfd of the rename
+	objectFD int            // pins the checked inode; -1 when dirFD is the operand itself
+	st       syscall.Stat_t // identity of the object, never of what a symlink points at
+	root     fsRootSelection
 
 	// travels lists the mounts that move with the operand once the user accepted the
 	// risk with --allow-mounted-subtrees (FR-29).
 	travels []mountEntry
 }
 
-// close releases the containing directory. A ref that never opened one must have
-// dirFD < 0: fd 0 is stdin, and an engine that refuses an operand and still calls
-// close() (the natural `defer ref.close()` after checkOperand) would otherwise take
-// stdin away from the prompts of FR-13 and hand the kernel a descriptor it can reuse
-// for the next directory.
+// close releases the descriptors. Each one is opened as -1 or a real descriptor:
+// fd 0 is stdin, and an engine that closes a ref it never opened would take stdin
+// away from the prompts of FR-13 and hand the kernel a reusable descriptor.
 func (r *operandRef) close() {
+	if r.objectFD >= 0 {
+		closeFD(r.objectFD)
+		r.objectFD = -1
+	}
 	if r.dirFD >= 0 {
 		closeFD(r.dirFD)
 		r.dirFD = -1
@@ -218,8 +217,7 @@ func (e *operandError) hiddenByForce() bool {
 //
 //  1. FR-5  "." and ".." as the last component — refused before anything is opened,
 //     whatever is behind them;
-//  2. open the containing directory, lstat the object (FR-33: never the target of a
-//     final symlink);
+//  2. open the containing directory and pin/stat the object itself (FR-33);
 //  3. FR-22 pseudo-filesystem — the answer that needs no writes and explains a
 //     "read-only file system" that would otherwise come from the rename;
 //  4. FR-4  the operand resolves to '/' and the run recurses — the failsafe pair, which
@@ -234,7 +232,7 @@ func (e *operandError) hiddenByForce() bool {
 // On any refusal the descriptor is closed and the returned operandRef must not be
 // used.
 func checkOperand(arg string, view *fsView, pol checkPolicy) (operandRef, error) {
-	ref := operandRef{arg: arg, dirFD: -1}
+	ref := operandRef{arg: arg, dirFD: -1, objectFD: -1}
 
 	// An empty operand names nothing. Answering it with the process working
 	// directory would be worse than an error: splitOperand gives (".", ""), the
@@ -280,7 +278,12 @@ func checkOperand(arg string, view *fsView, pol checkPolicy) (operandRef, error)
 	if name == "" {
 		st, err = fstatFD(dirFD)
 	} else {
-		st, err = fstatAt(dirFD, name)
+		var fd int
+		fd, err = openatPathNoFollow(dirFD, name)
+		if err == nil {
+			ref.objectFD = fd
+			st, err = fstatFD(fd)
+		}
 	}
 	if err != nil {
 		errno := errnoOf(err)

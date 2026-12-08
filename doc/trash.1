@@ -29,7 +29,10 @@ directory under
 at the root of its filesystem and records the original path in a journal.
 It uses a single rename for each file or directory. If the rename fails,
 .B trash
-reports the error without deleting the original.
+reports the error without deleting the original. If the source name
+no longer refers to the checked object, the move is refused. This check
+is not atomic with the rename; a concurrent replacement between the
+last check and the rename can still go undetected.
 .PP
 Directories require
 .BR \-r ,
