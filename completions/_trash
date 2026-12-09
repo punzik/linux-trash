@@ -1,0 +1,118 @@
+#compdef trash
+#
+# zsh completion for trash (linux-trash).
+#
+# The option surface follows the parser's table and the combination rules of FR-2b:
+# the removal options belong to the removal mode, a selector belongs to its mode, and
+# -f/-v are offered where the parser accepts them. src/completions_test.go checks that
+# every documented option is named here and that the hidden test option is not (FR-59).
+#
+# --preserve-root and --no-preserve-root are accepted by every mode (FR-2b does not
+# list them as removal options), so they are offered everywhere.
+#
+# Values are written with '=', because the parser accepts no separated form:
+# `--state=missing`, not `--state missing`.
+
+_trash()
+{
+	local -a args
+	local mode=remove word
+
+	for word in "${words[2,-1]}"; do
+		case $word in
+		--list) mode=list ;;
+		--restore|--restore=*) mode=restore ;;
+		--purge) mode=purge ;;
+		--fsck) mode=fsck ;;
+		--init) mode=init ;;
+		esac
+	done
+
+	case $mode in
+	list)
+		args=(
+			"--list[list the trash entries of this directory]"
+			"--all[every entry of this filesystem's trash]"
+			"--fs=[only the filesystem PATH belongs to]:path:_directories"
+			"--state=[only entries in this state]:state:(staged trashed restored purged missing error orphan)"
+			"--json[JSONL on stdout, no human-readable text]"
+			"--help[display this help and exit]"
+			"--version[output version information and exit]"
+			'*:id or source path:'
+		)
+		;;
+	restore)
+		args=(
+			"--restore=-[move entries back; an operand is a source path]::id:"
+			"--all[every entry of this filesystem's trash]"
+			"--path=[entries from this path or from inside it]:source path:_files"
+			"--to=[restore into DIR, not where it came from]:directory:_directories"
+			"{-f,--force}[restore under a new name when the destination exists]"
+			"--help[display this help and exit]"
+			"--version[output version information and exit]"
+			'*:source path:_files'
+		)
+		;;
+	purge)
+		args=(
+			"--purge[delete entries; the only option that deletes]"
+			"--all[every entry of this filesystem's trash]"
+			"--older-than=[entries older than DURATION]:duration:"
+			"{-f,--force}[do not ask for confirmation]"
+			"--help[display this help and exit]"
+			"--version[output version information and exit]"
+			'*:id:'
+		)
+		;;
+	fsck)
+		args=(
+			"--fsck[check the trash directories and their index]"
+			"--compact[rewrite the index]"
+			"--help[display this help and exit]"
+			"--version[output version information and exit]"
+		)
+		;;
+	init)
+		args=(
+			"--init[create a filesystem's trash directory (root)]"
+			"{-f,--force}[do not ask for confirmation]"
+			"{-v,--verbose}[explain what is being done]"
+			"--help[display this help and exit]"
+			"--version[output version information and exit]"
+			'*:path:_files'
+		)
+		;;
+	*)
+		args=(
+			"{-f,--force}[ignore nonexistent files and arguments, never prompt]"
+			"-i[prompt before every removal]"
+			"-I[prompt once before removing more than three files or a directory]"
+			"--interactive=-[prompt according to WHEN; without WHEN, always]::when:(never no none once always yes)"
+			"{-r,-R,--recursive}[move a directory with all its contents]"
+			"{-d,--dir}[move empty directories]"
+			"{-v,--verbose}[explain what is being done]"
+			"--one-file-system[refuse an operand on a different device than its parent]"
+			"--dry-run[report what would move, change nothing]"
+			"--allow-mounted-subtrees[move a subtree with mounted directories inside]"
+			"--fail-fast[stop at the first error, skip the rest]"
+			"--list[list the trash entries of this directory]"
+			"--restore=-[move entries back; an operand is a source path]::id:"
+			"--purge[delete entries; the only option that deletes]"
+			"--fsck[check the trash directories and their index]"
+			"--init[create a filesystem's trash directory (root)]"
+			"--help[display this help and exit]"
+			"--version[output version information and exit]"
+			'*:file:_files'
+		)
+		;;
+	esac
+
+	args+=(
+		"--preserve-root=-[refuse the filesystem root; with 'all' also a mount point]::policy:(all)"
+		"--no-preserve-root[accepted for rm compatibility; the root is never moved]"
+	)
+
+	_arguments -s -S "${args[@]}"
+}
+
+_trash "$@"

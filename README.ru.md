@@ -27,6 +27,21 @@ CGO_ENABLED=0 go build -o trash ./src
 страницу из репозитория, запустите `man -l doc/trash.1.ru` в терминале с
 локалью UTF-8.
 
+## Автодополнение
+
+Скрипты автодополнения лежат в каталоге [completions/](completions). Сборка их
+не устанавливает. Скопируйте файл для своей оболочки туда, откуда она его
+читает:
+
+| Оболочка | Файл | Куда установить |
+| --- | --- | --- |
+| bash | `completions/trash.bash` | `/usr/share/bash-completion/completions/trash` |
+| zsh | `completions/_trash` | файл `_trash` в каталоге из `$fpath`, например `/usr/share/zsh/site-functions/_trash` |
+| fish | `completions/trash.fish` | `/usr/share/fish/vendor_completions.d/trash.fish` |
+
+После копирования запустите новую оболочку. Дополнение предлагает опции
+выбранного режима; значения пишутся через `=`, как требует программа.
+
 ## Первый запуск
 
 Запустите этот пример из корня репозитория. Он создаст файл во временном

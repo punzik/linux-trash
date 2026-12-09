@@ -26,6 +26,20 @@ Put the binary in a directory on your `PATH`. The manual comes in
 [English](doc/trash.1) and [Russian](doc/trash.1.ru). To read the English page
 from the checkout, run `man -l doc/trash.1`.
 
+## Shell completion
+
+The completion scripts are in [completions/](completions). The build does not
+install them. Copy the file for your shell to the directory it reads:
+
+| Shell | File | Install as |
+| --- | --- | --- |
+| bash | `completions/trash.bash` | `/usr/share/bash-completion/completions/trash` |
+| zsh | `completions/_trash` | `_trash` in a directory listed in `$fpath`, for example `/usr/share/zsh/site-functions/_trash` |
+| fish | `completions/trash.fish` | `/usr/share/fish/vendor_completions.d/trash.fish` |
+
+Start a new shell after copying the file. The completion offers the options of
+the selected mode; values are written with `=`, as the program expects.
+
 ## Try it
 
 From the repository root, create a file in a temporary directory, move it to the

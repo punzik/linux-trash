@@ -48,10 +48,12 @@ RUN test "$TARGETPLATFORM" = "linux/amd64" || { \
 #           what actually closes that route. The slow-fsync filesystem AC-18 needs comes from a
 #           docker volume on a real disk instead.
 # file    — scripts/portbuild.sh proves the shipped artifact is one static ELF.
+# zsh, fish — the completion scripts of FR-59 are shell code; the suite parses them with the
+#           shells they are written for, the same way it drives bash.
 RUN --mount=type=tmpfs,target=/var/lib/apt/lists \
     apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl \
-      clang python3 git strace file \
+      clang python3 git strace file zsh fish \
       util-linux
 
 ARG GO_VERSION=1.26.5

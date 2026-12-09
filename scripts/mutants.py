@@ -601,8 +601,8 @@ MUTANTS = [
     # record is what is being removed. Refusing it would make --fsck the mandatory sequel to
     # every clean-up.
     ("M78-purge-leaves-the-record-of-an-object-that-is-gone", "src/purgeops.go",
-     '\tif !it.present {\n\t\t// D3-25',
-     '\tif false {\n\t\t// D3-25', ""),
+     '\tif !it.present {\n\t\t// The object is already gone',
+     '\tif false {\n\t\t// The object is already gone', ""),
     # The state gate of §3c: only `trashed` is an object in the basket. Reaching the write with
     # a settled record means acting on the strength of a line that describes something else.
     ("M79-purge-accepts-a-record-that-is-not-a-trash", "src/purge.go",

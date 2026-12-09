@@ -747,6 +747,12 @@ _this_suite() {
 	# without CAP_SYS_ADMIN and without a mount table of its own): a suite that skipped it
 	# would be green with the rule unproved, so it is named where a skip is red.
 	_check "FR-29/AC-11 live mounted subtree" _require_tests_pass TestMountedSubtreeRefusalOnRealMount || st=1
+	# FR-59/AC-28: the completion scripts are shell code, and the shells they are written
+	# for are part of this image. A missing zsh or fish would make the tests skip, and a
+	# skip here is the shape that reports a check which did not happen.
+	_check "FR-59/AC-28 completion scripts in their shells" \
+		_require_tests_pass TestBashCompletionFollowsTheOptionTable \
+		TestFishCompletionFollowsTheOptionTable TestCompletionScriptsParseInTheirShells || st=1
 	return $st
 }
 

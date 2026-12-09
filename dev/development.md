@@ -94,6 +94,8 @@ scripts/docrefs.py   checks that documents cite only code, paths and commits the
                      repository has
 testdata/rm-baseline the recorded reference behaviour (AC-3, FR-10)
 doc/trash.1         the man page, -roff; doc/trash.1.ru its Russian version
+completions/        bash, zsh and fish completion scripts (FR-59); the suite asks bash and
+                    fish what they offer and parses the zsh script with zsh -n
 dev/requirements.md specification
 dev/deviations.md   differences from rm (X-1…X-26)
 dev/allowlist.md    where the code may delete files, and the guard rules
