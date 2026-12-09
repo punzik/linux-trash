@@ -1,5 +1,12 @@
 # trash
 
+<img align="left" width="260" src="ai-written.jpg" alt="AI-written">
+
+*Written entirely with the models Qwen3.8-Flash-Next and Qwen4-35B-A3B, and
+reviewed by Deepseek-V4.1-Flash.*
+
+<br clear="left"/>
+
 [Русская версия](README.ru.md)
 
 `trash` is designed as a drop-in replacement for GNU `rm`. It takes the same

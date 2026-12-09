@@ -1,5 +1,12 @@
 # trash
 
+<img align="left" width="260" src="ai-written.jpg" alt="Написано ИИ">
+
+*Программа полностью написана моделями Qwen3.8-Flash-Next и Qwen4-35B-A3B,
+ревью -- модель Deepseek-V4.1-Flash.*
+
+<br clear="left"/>
+
 [English version](README.md)
 
 `trash` задуман как прямая замена GNU `rm`: те же опции и аргументы, но файлы
