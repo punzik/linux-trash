@@ -1,6 +1,6 @@
 package main
 
-// FR-13 and AC-6 as root (stage 5, dev/stage5.md 5b).
+// FR-13 and AC-6 as root (stage 5, substage 5b).
 //
 // The write-protected question is defined by `faccessat(AT_EACCESS, W_OK)` giving EACCES, and
 // for root that call succeeds on any file: nothing is write-protected, so nothing is asked.

@@ -22,8 +22,8 @@ Stage 3 added every basket mode: `--list`, `--restore`, `--purge`, `--fsck --com
 Stage 4 is closed: 4a (crash test AC-14), 4c (AC-24 audit), 4d (man pages, README) and
 4e (the final gate, `GATE_EXIT=0` and 139/139, review PASS in round 2) are done; 4b
 (root-only) was deferred to stage 5, whose four substages are done and whose final review
-passed against its §15 gate. See [stage4.md](stage4.md),
-[stage5.md](stage5.md) and [handoff.md](handoff.md).
+passed against its §15 gate. See [requirements.md](requirements.md) §15 for the stage
+plan and [handoff.md](handoff.md) for the state.
 
 ## Build and test
 
@@ -98,10 +98,8 @@ dev/requirements.md specification
 dev/deviations.md   differences from rm (X-1…X-26)
 dev/allowlist.md    where the code may delete files, and the guard rules
 dev/docker-gate.md  the gate: design, invariants, commands
-dev/stage4.md       stage 4 decisions and the AC checklist
-dev/stage5.md       stage 5 plan: the root-only set, its gate step and its venues
-dev/handoff.md      current state and the next task
-dev/reviews.md      open review findings for the current stage
+dev/handoff.md      current state, what is deferred, the gate commands
+dev/reviews.md      review findings while a stage is open
 work/                local clone of coreutils, used as the behaviour reference
 ```
 

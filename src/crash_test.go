@@ -5,12 +5,12 @@ package main
 // accounted for. The journal unit tests cannot show that: nothing there is ever
 // half-finished. So this test spawns the program and kills it.
 //
-// The kill is external (D4-1): no seam in the product around the rename, and adding
+// The kill is external: no seam in the product around the rename, and adding
 // one for a test is what AC-24 forbids. The witness polls the journal like the
 // collision test's witness and fires while the window is open â a `staged` record with
-// no `trashed` pair and at least one completed move behind it (D4-12): the completed
+// no `trashed` pair and at least one completed move behind it: the completed
 // ones whose `--restore=<id>` returns the file, the interrupted one that `--fsck`
-// classifies as `staged` while `--restore` refuses it (D3-1).
+// classifies as `staged` while `--restore` refuses it.
 //
 // The fixture stands on a disk-backed root (TRASH_TEST_DISK_ROOT when the caller names
 // one, otherwise the first candidate whose journal flush is slow enough): the window is the journal's
@@ -48,7 +48,7 @@ const crashRoundTimeout = 30 * time.Second
 
 // TestAC14CrashBetweenPhasesKeepsEveryObject is AC-14: SIGKILL between the phases of
 // FR-42 leaves every object accounted for; `--fsck` classifies the interrupted record
-// as `staged`; `--restore=<id>` returns the file of every completed move (D4-12).
+// as `staged`; `--restore=<id>` returns the file of every completed move.
 func TestAC14CrashBetweenPhasesKeepsEveryObject(t *testing.T) {
 	dir, wantWindow := slowSyncDir(t)
 	t.Logf("the window the killer aims at is the journal's flush to disk; this root flushes in %s", wantWindow)
@@ -78,7 +78,7 @@ func TestAC14CrashBetweenPhasesKeepsEveryObject(t *testing.T) {
 	}
 	if basketRounds == 0 {
 		t.Logf("no round proved the renamed-but-uncommitted shape this run: the window is the " +
-			"rename→commit gap, microseconds wide; boundary recorded in dev/stage4.md")
+			"rename→commit gap, microseconds wide; boundary recorded in the stage-4 record in git history")
 	}
 	t.Logf("AC-14: %d of %d rounds were conclusive (%d place, %d basket), every object "+
 		"accounted in every one", conclusive, crashRounds, placeRounds, basketRounds)
@@ -231,7 +231,7 @@ func crashRound(t *testing.T, bin, root string, round int) (crashFixture, bool) 
 	return f, true
 }
 
-// crashWindowOpen is the witness condition (D4-12): a `staged` record and at least one
+// crashWindowOpen is the witness condition: a `staged` record and at least one
 // completed move. wantBasket adds the shape-B condition (review 4a): the interrupted
 // object is already in the basket under its id while its record still says staged â
 // the gap between the rename and the committed append.
@@ -300,7 +300,7 @@ func readCrashJournal(t *testing.T, uidDir string) (map[string]indexRecord, erro
 }
 
 // verifyCrashInvariants is AC-14 read clause by clause against one conclusive round:
-// every object accounted, `--fsck` classifying, `--restore` refusing (D3-1) and returning (D4-12).
+// Every object accounted, `--fsck` classifying, `--restore` refusing and returning.
 func verifyCrashInvariants(t *testing.T, f crashFixture) {
 	t.Helper()
 	round := filepath.Base(f.dir)
@@ -364,14 +364,14 @@ func verifyCrashInvariants(t *testing.T, f crashFixture) {
 		t.Errorf("round %s: --fsck reports a missing object after a crash: %s", round, fsckOut)
 	}
 
-	// --restore on the interrupted id refuses (D3-1) and moves nothing.
+	// --restore on the interrupted id refuses and moves nothing.
 	before := objectLocation(t, f, stagedID)
 	code, out, errOut := runFrom(t, f.dir, "--restore="+stagedID)
 	if code == exitOK {
 		t.Errorf("round %s: --restore accepted the interrupted record %q", round, stagedID)
 	}
 	if want := "operation did not complete (state staged), run --fsck"; !strings.Contains(out+errOut, want) {
-		t.Errorf("round %s: --restore on %q did not give the D3-1 refusal %q: %s%s",
+		t.Errorf("round %s: --restore on %q did not give the refusal of an interrupted move %q: %s%s",
 			round, stagedID, want, out, errOut)
 	}
 	if after := objectLocation(t, f, stagedID); after != before {

@@ -229,7 +229,7 @@ func TestNotImplementedHasNoHint(t *testing.T) {
 
 	// The option has to be one this build refuses. It used to be -I, then --dry-run,
 	// --purge, --fsck — each built by the substage after; 3e built --init, the last one,
-	// so the refused option is held pending for the test (D3-46): what decides the
+	// so the refused option is held pending for the test: what decides the
 	// absence of the hint is that the refusal is not about an option name, not which
 	// option it is.
 	// The file name goes after -- because the point of the run is the refusal, not the

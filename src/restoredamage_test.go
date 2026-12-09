@@ -16,7 +16,7 @@ import (
 // disagreement — a record that says something the basket contradicts, or a record this program
 // would never have written — and the only way to make one is to write it.
 //
-// The rule all of these tests hold the mode to is D3-10/D3-12/D3-14: a record is an
+// The rule all of these tests hold the mode to is that a record is an
 // instruction only while it is both readable and true about the basket. Where it is not, the
 // answer is a per-record error naming the reason (FR-53), the object stays where it was, and
 // the journal is not told anything.
@@ -43,7 +43,7 @@ func damagedRecord(t *testing.T, s listScratch, id, state, src string, absent bo
 	writeFile(t, filepath.Join(s.uidDir, id))
 }
 
-// TestRestoreRefusesARecordWithNoSourcePath is D3-10. A record whose `src` is empty cannot be
+// TestRestoreRefusesARecordWithNoSourcePath: a record whose `src` is empty cannot be
 // honoured without inventing where the file should go, and inventing is the failure mode of
 // this whole sub-stage: the destination is the one thing --restore must not guess at.
 func TestRestoreRefusesARecordWithNoSourcePath(t *testing.T) {
@@ -100,7 +100,7 @@ func TestRestoreRefusesARelativeSource(t *testing.T) {
 	}
 }
 
-// TestRestoreWithToTakesOnlyTheNameFromARelativeSource is the useful half of D3-12: the
+// TestRestoreWithToTakesOnlyTheNameFromARelativeSource is the useful half of that rule: the
 // directory is the user's, so the only fact still missing is the name, and the last component
 // of a path is well defined without resolving anything. The point of the test is what is NOT
 // consulted: the working directory.
@@ -124,7 +124,7 @@ func TestRestoreWithToTakesOnlyTheNameFromARelativeSource(t *testing.T) {
 	}
 }
 
-// TestRestoreRefusesADotAsAnID is D3-13. The refusal belongs to the journal reader rather than
+// TestRestoreRefusesADotAsAnID: the refusal belongs to the journal reader rather than
 // to --restore, and the reason is the write: `.` and `..` are names of directories that exist,
 // so a basket holding such a record would hand --restore an object that resolves to the
 // basket's own directory or its parent.
@@ -182,7 +182,7 @@ func TestRestoreRefusesAStagedRecord(t *testing.T) {
 	}
 }
 
-// TestRestoreRefusesAnErrorRecord is D3-14's other state: FR-42 says an error record records a
+// TestRestoreRefusesAnErrorRecord is the other state: FR-42 says an error record records a
 // move that did not happen, so the object never entered the basket and there is nothing here
 // to bring back.
 func TestRestoreRefusesAnErrorRecord(t *testing.T) {
@@ -256,7 +256,7 @@ func TestRestoreSelectorsSkipSettledRecords(t *testing.T) {
 
 			// By --path, which is the selector that could reach it by accident: the source path
 			// in the settled record matches the directory the user is standing in. Nothing is
-			// restored, and the answer is the reason rather than silence (D3-21): the journal
+			// restored, and the answer is the reason rather than silence: the journal
 			// knows the path and says the object is already back.
 			code, _, errOut := runFrom(t, s.x, "--restore", "--path="+s.x)
 			if code != exitFailure {
@@ -314,7 +314,7 @@ func TestRestoreReportsABrokenJournalLineAndKeepsGoing(t *testing.T) {
 	}
 }
 
-// TestRestoreOnAnAbsentBasketDoesNotCreateOne is the read-only opener's promise (D3-17, and
+// TestRestoreOnAnAbsentBasketDoesNotCreateOne is the read-only opener's promise (and
 // the reason openTrashDirsReadOnly is the entry point --restore uses): asking to restore from a
 // directory that has no basket must not build one, because the basket is user data whose
 // absence is itself the answer (NFR-4).
@@ -336,7 +336,7 @@ func TestRestoreOnAnAbsentBasketDoesNotCreateOne(t *testing.T) {
 		}
 	})
 	t.Run("all", func(t *testing.T) {
-		// D3-17: a valid selection over nothing is not an error, but it is not silence
+		// A valid selection over nothing is not an error, but it is not silence
 		// either — "nothing to restore" and "I did not understand you" must not sound alike.
 		code, out, errOut := runFrom(t, s.x, "--restore", "--all")
 		if code != exitOK {
@@ -398,7 +398,7 @@ func TestRestoreLeavesTheBasketUsableAfterAFailure(t *testing.T) {
 	}
 }
 
-// TestRestoreDoesNotFollowASymlinkAtTheDestination is D3-2's last sentence: the target name is
+// TestRestoreDoesNotFollowASymlinkAtTheDestination is NOREPLACE at work: the target name is
 // never opened, so a symlink in the way is an occupied destination rather than a door. Without
 // NOREPLACE this is where a journal pointing at, say, /etc/passwd would become a write through
 // a link the attacker placed there.
@@ -465,9 +465,9 @@ func TestRestoreDoesNotTouchTheObjectMetadataFromTheRecord(t *testing.T) {
 	}
 }
 
-// TestRestoreOnABasketOfOrphansSaysNoLiveEntry is D3-29: the basket can hold a file whose record
+// TestRestoreOnABasketOfOrphansSaysNoLiveEntry: the basket can hold a file whose record
 // is settled — --list calls it an orphan and prints it — so "holds no objects" contradicted the
-// line the user had just been shown. The exit code stays the one of an empty scope (0, D3-17).
+// line the user had just been shown. The exit code stays the one of an empty scope (0).
 func TestRestoreOnABasketOfOrphansSaysNoLiveEntry(t *testing.T) {
 	s := newListScratch(t)
 	damagedRecord(t, s, "settled", statePurged, filepath.Join(s.x, "settled.txt"), false)

@@ -33,8 +33,8 @@ import (
 //
 //   - exactly one call passes sysRenameat2 with the no-replace flag, in sys_linux.go,
 //     its flags argument the identifier renameNoreplace. At most one further call
-//     passes it with the flag word as the literal 0 (the compaction swap of FR-45,
-//     D3-35, in sys_linux.go too); a third call site or other flags: violation;
+//     passes it with the flag word as the literal 0 (the compaction swap of FR-45, in sys_linux.go
+//     too); a third call site or other flags: violation;
 //   - renameNoreplace is declared once, as a constant equal to 1, and is never
 //     assigned or shadowed anywhere, so the identifier cannot mean anything else;
 //   - sysRenameat2 is referenced only in sys_linux.go and in the sysnum_*.go files
@@ -273,7 +273,7 @@ func syscallDisciplineViolations(t *testing.T, dir string) []string {
 	}
 
 	// Exactly one renameat2 with the no-replace flag (FR-30), at most one with the
-	// literal 0 (the compaction swap of FR-45, D3-35), both in the primitive file.
+	// literal 0 (the compaction swap of FR-45), both in the primitive file.
 	noreplace, compactSwap := 0, 0
 	for _, c := range renameCalls {
 		if filepath.Base(c.pos.Filename) != "sys_linux.go" {
@@ -296,7 +296,7 @@ func syscallDisciplineViolations(t *testing.T, dir string) []string {
 
 	// The unlinkat primitives of --purge: the number is allow-listed, and what makes it
 	// allowed is the flag word, so every raw call to it is audited the way the rename is
-	// (unlinkflagrule_test.go holds the rule; D3-5 holds the file it belongs in).
+	// (unlinkflagrule_test.go holds the rule, and sys_linux.go holds the file it belongs in).
 	violations = append(violations, unlinkFlagViolations(info, typePkg, fset, astFiles)...)
 
 	// No name the syscall rules recognise may be shadowed by a local declaration, and

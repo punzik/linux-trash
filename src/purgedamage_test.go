@@ -17,13 +17,13 @@ import (
 // disagreement — a record that says something the basket contradicts, or a record this program
 // would never have written — and the only way to make one is to write it.
 //
-// The rule these tests hold the mode to is the one 3b settled (D3-10, D3-14) and 3c inherits: a
+// The rule these tests hold the mode to is the one 3b settled and 3c inherits: a
 // record is an instruction only while it is readable and true about the basket. Where it is not,
 // the answer is a per-record error naming the reason, the object stays where it was, and the
-// journal is not told anything. The exception is D3-25, which is about a record that is true and
+// journal is not told anything. The exception is a record that is true and
 // simply has nothing left to remove.
 //
-// The safety half of D3-27 lives here too: a tree is taken apart by walking it, and a walk that
+// The safety half lives here too: a tree is taken apart by walking it, and a walk that
 // followed one link out of the basket would delete something nobody named (NFR-4).
 
 // appendRawRecord puts one line into the journal of a basket built by hand. The record is
@@ -60,7 +60,7 @@ func trashedRecord(id, src, utc string) indexRecord {
 	}
 }
 
-// TestPurgeOfAMissingObjectClosesTheRecord is D3-25 and the counting rule of D3-24: the record
+// TestPurgeOfAMissingObjectClosesTheRecord is the counting rule at work: the record
 // whose object has left the basket is purged like any other, because the record is what is being
 // removed and leaving it behind would make --fsck the mandatory sequel to every clean-up. The
 // question counts it as an object and promises no bytes for it, which is the half that matters:
@@ -82,7 +82,7 @@ func TestPurgeOfAMissingObjectClosesTheRecord(t *testing.T) {
 	if code != exitOK {
 		t.Fatalf("exit = %d, want %d; stderr %q", code, exitOK, errOut)
 	}
-	// D3-24 in one line: the record counts as an object and is marked as the one with nothing
+	// In one line: the record counts as an object and is marked as the one with nothing
 	// behind it, so the question does not promise bytes that are already gone.
 	want := "trash: purge 1 object (1 of them missing), 0 bytes? "
 	if errOut != want {
@@ -175,7 +175,7 @@ func TestPurgeRefusesARecordThatIsNotATrash(t *testing.T) {
 	}
 }
 
-// TestPurgeOlderThanRefusesAnUnreadableStamp is D3-26: a record whose `utc` cannot be read is
+// TestPurgeOlderThanRefusesAnUnreadableStamp : a record whose `utc` cannot be read is
 // damage, and damage is reported rather than guessed at. "Unreadable therefore old enough" would
 // delete objects on a guess, which is the one thing a filter must never do; --all takes the
 // record anyway, because --all names a region and does not judge ages.
@@ -212,7 +212,7 @@ func TestPurgeOlderThanRefusesAnUnreadableStamp(t *testing.T) {
 	}
 }
 
-// TestPurgeOfATreeDoesNotFollowASymlinkInsideIt is the safety half of D3-27 and the reason the
+// TestPurgeOfATreeDoesNotFollowASymlinkInsideIt is that safety half and the reason the
 // walk resolves every child relative to a descriptor opened with O_NOFOLLOW: a tree moved with
 // -r can hold links that point anywhere, and a purge that followed one would delete a file that
 // was never named (NFR-4, AC-24). The link itself is removed, as the link it is.
@@ -260,13 +260,13 @@ func TestPurgeOfATreeDoesNotFollowASymlinkInsideIt(t *testing.T) {
 	}
 }
 
-// TestPurgeSelectionJudgesTheJournalUnderTheLock is D3-22 tested where the rule lives. The race
+// TestPurgeSelectionJudgesTheJournalUnderTheLock tests the lock where the rule lives. The race
 // itself cannot be staged from one process — the journal lock is taken before the read and held
 // through the last deletion, so nothing can change the journal underneath a run — and what is
 // pinned here is the contract the loop depends on: an id the journal no longer holds comes back
 // as unknown, a record the snapshot says is not a `trashed` object is handed over and refused by
 // the state gate rather than dropped silently, and a record whose object has left the basket is
-// handed over with the basket's own answer about it (D3-25).
+// handed over with the basket's own answer about it.
 func TestPurgeSelectionJudgesTheJournalUnderTheLock(t *testing.T) {
 	records := map[string]indexRecord{
 		"a.txt": trashedRecord("a.txt", "/work/a.txt", "2026-01-01T00:00:00Z"),
@@ -305,7 +305,7 @@ func TestPurgeSelectionJudgesTheJournalUnderTheLock(t *testing.T) {
 		!strings.Contains(err.Error(), "already restored") {
 		t.Errorf("the restored record was %v, want a refusal saying it was already restored", err)
 	}
-	// D3-25 in one line: the record whose object has left the basket is still an item, and the
+	// In one line: the record whose object has left the basket is still an item, and the
 	// write side acts on the basket's answer rather than on the record's.
 	if items[2].present {
 		t.Error("d.txt is reported present, want the basket's own answer")
@@ -335,7 +335,7 @@ func TestPurgeOfAnEmptyOperandListIsAUsageError(t *testing.T) {
 	}
 }
 
-// TestPurgeAllNamesTheRecordsItCannotPurge is D3-28, and it is D3-16 applied to the sibling mode:
+// TestPurgeAllNamesTheRecordsItCannotPurge is the --all naming rule applied to the sibling mode:
 // --all names every live record, so a record the state gate cannot purge is answered on stderr
 // with its reason and makes the run a failure, while the rest of the selection is still purged.
 // A --all that took only `trashed` left the other records out of the run in silence, and a run
@@ -346,7 +346,7 @@ func TestPurgeAllNamesTheRecordsItCannotPurge(t *testing.T) {
 	writeFile(t, filepath.Join(s.x, "live.txt"))
 	moveTo(t, s.x, "live.txt")
 	liveID := listIDFor(t, s.x, "live.txt")
-	// D3-1: the move was journalled and did not complete, so whether the object is in the basket
+	// The move was journalled and did not complete, so whether the object is in the basket
 	// is a fact --fsck settles, and --purge has no mandate to guess it.
 	damagedRecord(t, s, "stuck", stateStaged, filepath.Join(s.x, "stuck.txt"), false)
 
@@ -369,7 +369,7 @@ func TestPurgeAllNamesTheRecordsItCannotPurge(t *testing.T) {
 	}
 }
 
-// TestPurgeQuestionCountsOnlyWhatWillBeDeleted is D3-28's other half: the state gate runs before
+// TestPurgeQuestionCountsOnlyWhatWillBeDeleted is the other half: the state gate runs before
 // the question, so the question promises what the run will do, not what the selection happens to
 // hold. The staged record in this fixture is selected and counted nowhere.
 func TestPurgeQuestionCountsOnlyWhatWillBeDeleted(t *testing.T) {

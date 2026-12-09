@@ -42,7 +42,7 @@ import (
 // `missing` is a value here and is not a state of an item: it is the *basket's* verdict
 // about a record (the object it describes is not in the directory), while `staged`,
 // `trashed` and the rest are what the journal says. A record of an interrupted operation
-// whose object is gone is both, and D3-1 says that is a fact to show rather than an error
+// whose object is gone is both, and that is a fact to show rather than an error
 // to overwrite, so filtering by `staged` finds it and filtering by `missing` finds it too.
 var listStateValues = []string{
 	stateStaged, stateTrashed, stateRestored, statePurged, stateMissing, stateError,
@@ -63,12 +63,12 @@ type listItem struct {
 	src string
 	// state is what the journal says about the object: one of the six states of
 	// index.go, or `orphan` for an object no record accounts for. It is never
-	// overwritten by a mark, because D3-1 asks an interrupted operation to stay visible
+	// overwritten by a mark, because an interrupted operation has to stay visible
 	// as `staged` and a failed move to stay visible as `error`.
 	state string
 	// missing is the first of FR-51's two marks: the record is a live one and its object
 	// is not in the basket. It is a separate fact rather than a value of `state` for the
-	// reason above, and it is the second sentence of D3-1 — such a record is what
+	// reason above, and it is the other half of that rule — such a record is what
 	// `--fsck` is for, and `--list` is where the user first hears about it.
 	missing bool
 	// utc is the recorded timestamp for a record, and the object's own mtime for an
@@ -80,7 +80,7 @@ type listItem struct {
 	size   int64
 	orphan bool
 	// The numeric fields of the record (uid, gid, mode, dev, ino, nlink) travel with the
-	// item because D3-8 promises `--json` the fields of indexRecord as they are, not a
+	// item because `--json` promises the fields of indexRecord as they are, not a
 	// shortened set: whoever scripts against the listing reads the same names they read
 	// from index.jsonl, and a field that is missing here has to be invented later from
 	// the basket, where the answer for an object that is no longer there is gone.
@@ -91,7 +91,7 @@ type listItem struct {
 	mode            string
 	dev, ino, nlink uint64
 	details         bool
-	// The reason FR-41 records for a failed move, carried because D3-8 promises the record
+	// The reason FR-41 records for a failed move, carried because `--json` promises the record
 	// as it is and `error` is the one state where the listing would otherwise say that
 	// something failed and drop the sentence saying what. The human table has no column for
 	// it — FR-50 fixes the columns, and a reason is a line of text in a table meant to be
@@ -117,7 +117,7 @@ func (it listItem) listMark() string {
 // matchesState is what `--state=<value>` selects on, and it is a question with two true
 // answers rather than one field: the state the journal wrote, and the verdict about the
 // basket. An interrupted operation whose object is gone is a `staged` record *and* a
-// `missing` object, and D3-1 says the first word is the one that tells the user what to do
+// `missing` object, and the first word is the one that tells the user what to do
 // — so a filter for either of them selects it, and a filter for `trashed` does not.
 func (it listItem) matchesState(value string) bool {
 	switch value {
@@ -236,13 +236,13 @@ func listBasketItems(dirFD int, stderr io.Writer) ([]listItem, error) {
 	// A record in a settled state (`restored`, `purged`) is a true statement about an
 	// object that used to be here. If the object is nevertheless still in the directory,
 	// the journal does not describe it any more, and an object the journal does not
-	// describe is what FR-51 calls an orphan; --fsck in 3d applies the same definition
-	// (D3-31). The two loops below share that rule: dropping a settled record's object
-	// out of the listing would hide an object the user can see on disk.
+	// describe is what FR-51 calls an orphan; --fsck in 3d applies the same definition.
+	// The two loops below share that rule: dropping a settled record's object out of the
+	// listing would hide an object the user can see on disk.
 	//
-	// What the record loop shows besides the live records is what 3d made reachable
-	// (D3-37): a `missing` record is the verdict about its own object and the listing
-	// is where the user reads it, and a record with a state this program never writes
+	// What the record loop shows besides the live records is what 3d made reachable: a
+	// `missing` record is the verdict about its own object and the listing is where the
+	// user reads it, and a record with a state this program never writes
 	// is shown with that state instead of being dropped — the journal names a source
 	// for the object, and a listing that hid it would hide the damage too.
 	liveRecord := func(id string) bool {
@@ -285,7 +285,7 @@ func listBasketItems(dirFD int, stderr io.Writer) ([]listItem, error) {
 		if rec, ok := records[name]; ok && rec.State != stateRestored && rec.State != statePurged {
 			// The record loop showed this object with its own state — `missing`, or
 			// a state this program does not write — and such a record names the
-			// object even when it is not one the listing calls live (D3-37).
+			// object even when it is not one the listing calls live.
 			continue
 		}
 		item := listItem{id: name, state: markOrphan, orphan: true, typ: "?", utc: "-"}

@@ -1,6 +1,6 @@
 package main
 
-// AC-12's owner half, end to end, under root (stage 5c of dev/stage5.md).
+// AC-12's owner half, end to end, under root (stage 5, substage 5c).
 //
 // FR-26 refuses a basket whose owner is neither root nor the caller, and a `<uid>`
 // directory that is not the caller's own. The branches themselves are decided by unit tests

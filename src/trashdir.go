@@ -131,7 +131,7 @@ type trashDirs struct {
 	// stickyUnsupported is the name of the filesystem when it cannot store
 	// S_ISVTX, which the caller prints once as the §8 warning.
 	stickyUnsupported string
-	// createdTrash/createdUserDir: which components openTrashDirs made itself (D3-43);
+	// createdTrash/createdUserDir: which components openTrashDirs made itself;
 	// only --init reads them, for its -v line.
 	createdTrash   bool
 	createdUserDir bool
@@ -349,7 +349,7 @@ func openTrashDirsReadOnly(fsRoot string) (*trashDirs, error) {
 // first would report "too many levels of symbolic links" where the specification
 // promises the FR-26 diagnostic; skipping the second would leave a window in which
 // the component between the two calls is replaced by something else (NFR-3).
-// created, when not nil, is set only when mkdirat made the directory itself (D3-43):
+// created, when not nil, is set only when mkdirat made the directory itself:
 // a stat before races the create, and an EEXIST after it means another process won
 // that race, so -v must not claim the directory.
 func ensureDir(dirFD int, name, displayPath string, createMode uint32, check func(string, syscall.Stat_t) error,

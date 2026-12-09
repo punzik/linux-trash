@@ -373,8 +373,7 @@ work/                     # coreutils и логи (gitignored)
   `--init`. Gate каждого этапа — его AC из §12; теги `stage-*` стоят.
 - **Этап 4 — закрыт.** 4a (crash-тест AC-14), 4c (аудит AC-24), 4d (man-страницы,
   README) и 4e (полный `gate`, матрица 139/139, чек-лист AC-1…AC-27, финальное ревью —
-  PASS) закрыты. 4b (root-only набор) вынесен в этап 5. Решения и чек-лист —
-  `dev/stage4.md`.
+  PASS) закрыты. 4b (root-only набор) вынесен в этап 5. Чек-лист — §12.
 - **Этап 5 — root-only.** Набор под root (`docker run --user 0`, отдельный шаг `root`):
   AC-6 под root, FR-13 root-ветка, e2e owner-mismatch AC-12, `--init` на чужой uid.
   *Gate:* эти строки §12 закрыты под root, полный гейт и матрица зелёные.

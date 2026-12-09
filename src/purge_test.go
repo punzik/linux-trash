@@ -21,7 +21,7 @@ import (
 // one to read first (NFR-4, AC-24).
 
 // purgeFrom runs one invocation from dir with stdin fed to the program, which is what the
-// question of D3-3 reads. runFrom cannot do it: it drives runOnce, which answers every question
+// question reads. runFrom cannot do it: it drives runOnce, which answers every question
 // with an empty stdin, and an empty stdin is exactly the case AC-21 pins as a refusal.
 func purgeFrom(t *testing.T, dir, stdin string, argv ...string) (int, string, string) {
 	t.Helper()
@@ -86,7 +86,7 @@ func TestAC21PurgeRemovesTheNamedObjectAndClosesTheRecord(t *testing.T) {
 	}
 }
 
-// TestAC21PurgeWithoutConfirmationOnNonTTYRefuses is D3-23 and AC-21's clause about a run with
+// TestAC21PurgeWithoutConfirmationOnNonTTYRefuses is AC-21's clause about a run with
 // nobody to ask: exit 1, and the files intact. The second half is the same run with -f, which
 // is the answer "yes" written on the command line and needs no terminal.
 func TestAC21PurgeWithoutConfirmationOnNonTTYRefuses(t *testing.T) {
@@ -122,7 +122,7 @@ func TestAC21PurgeWithoutConfirmationOnNonTTYRefuses(t *testing.T) {
 	}
 }
 
-// TestAC21PurgeAsksOnceForTheWholeSelection is D3-3: one question for the selection, with the
+// TestAC21PurgeAsksOnceForTheWholeSelection : one question for the selection, with the
 // count and the size, and an answer of "no" leaves everything where it is. The wording is pinned
 // byte for byte the way every other question of the program is, because the count and the size
 // are the whole content of the answer a person gives.
@@ -255,7 +255,7 @@ func TestPurgeTouchesNothingThatWasNotNamed(t *testing.T) {
 	}
 }
 
-// TestPurgeOfADirectoryRemovesTheWholeTree is D3-27: a directory `-r` moved in with one rename
+// TestPurgeOfADirectoryRemovesTheWholeTree : a directory `-r` moved in with one rename
 // is one object, and unlinkat with flags 0 answers EISDIR on it, so the tree is taken apart
 // bottom-up. The assertion is that nothing is left of it — a walk that removed the files and
 // not the directories would pass a test that only counted names.
@@ -349,7 +349,7 @@ func TestPurgeNeedsASelector(t *testing.T) {
 
 // TestPurgeOfAnAbsentBasketIsNotAnError is the read-only entry point doing its job: --purge must
 // not create the basket it was asked to empty, and an empty scope is a complete answer rather
-// than a syntax problem (D3-17, the rule --restore follows).
+// than a syntax problem (the rule --restore follows).
 func TestPurgeOfAnAbsentBasketIsNotAnError(t *testing.T) {
 	s := newListScratch(t)
 	code, out, errOut := purgeFrom(t, s.x, "", "--purge", "--all", "-f")
@@ -444,7 +444,7 @@ func TestOlderThanRefusesAValueItCannotRead(t *testing.T) {
 	}
 
 	// An empty value is a value: `--older-than=` would select everything while looking like a
-	// filter, and the program refuses an empty value the way it refuses --state= (D3-11).
+	// filter, and the program refuses an empty value the way it refuses --state=.
 	code, _, errOut = purgeFrom(t, s.x, "", "--purge", "--all", "--older-than=", "-f")
 	if code != exitFailure {
 		t.Errorf("exit = %d, want %d", code, exitFailure)
@@ -454,7 +454,7 @@ func TestOlderThanRefusesAValueItCannotRead(t *testing.T) {
 	}
 }
 
-// TestAC21PurgeOlderThanTakesOnlyWhatIsOld is FR-55's selector and D3-26's rule about what
+// TestAC21PurgeOlderThanTakesOnlyWhatIsOld is FR-55's selector and the rule about what
 // `utc` means: the age is the time of the trashing, not the modification time of the object, and
 // an object trashed a moment ago is not older than a day however old its bytes are.
 func TestAC21PurgeOlderThanTakesOnlyWhatIsOld(t *testing.T) {
@@ -489,7 +489,7 @@ func TestAC21PurgeOlderThanTakesOnlyWhatIsOld(t *testing.T) {
 		t.Errorf("the new record is %q, want %q", rec.State, stateTrashed)
 	}
 
-	// A filter that names nothing says which filter, not that the basket is empty (D3-29).
+	// A filter that names nothing says which filter, not that the basket is empty.
 	code, _, errOut = purgeFrom(t, s.x, "", "--purge", "--older-than=3650d", "-f")
 	if code != exitOK {
 		t.Fatalf("exit = %d, want %d; stderr %q", code, exitOK, errOut)

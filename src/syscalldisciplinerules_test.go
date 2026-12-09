@@ -88,7 +88,7 @@ func (l *lockedImporter) ImportFrom(path, srcDir string, mode types.ImportMode) 
 }
 
 // isZeroLiteral reports whether an expression is the literal 0 and nothing else: the
-// flag word the compaction swap of FR-45 passes (D3-35). It is deliberately a syntax
+// flag word the compaction swap of FR-45 passes. It is deliberately a syntax
 // check and not a value check: "0", "00" and "0x0" are the same number, and the rule
 // is about what a reader of the call site sees — a flag word that is the number zero,
 // written as the number zero, with no identifier for a rename rule to misread.

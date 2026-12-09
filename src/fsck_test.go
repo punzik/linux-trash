@@ -19,7 +19,7 @@ import (
 // pre-repair it on the way in.
 //
 // What AC-22 asks of the check is that every kind of damage is reported and the exit
-// code says so (FR-56 rev.29), and what D3-31 adds is the fifth kind: a record whose
+// code says so (FR-56 rev.29), and the fifth kind is a record whose
 // state this program never writes. The compaction half is in fsckcompact_test.go.
 
 // TestAC22CleanBasketIsSilentAndExitZero is the other half of the exit code: a basket
@@ -65,14 +65,14 @@ func TestAC22ReportsEveryKindOfDamage(t *testing.T) {
 	stagedID := "260101000000-staged"
 	appendJournalRecord(t, s.uidDir, stagedID, stateStaged, "/x/staged.txt")
 	// 4. a state this program never writes, with its object present: the record
-	// names a source, so this is reported as the unknown state it is (D3-31).
+	// names a source, so this is reported as the unknown state it is.
 	shinyID := "260101000000-shiny"
 	appendJournalRecord(t, s.uidDir, shinyID, "shiny", "/x/shiny.txt")
 	if err := os.WriteFile(filepath.Join(s.uidDir, shinyID), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	// 5. malformed: a line that is not a record. The message is FR-44's own and the
-	// reader has already printed it; --fsck counts it (D3-31).
+	// reader has already printed it; --fsck counts it.
 	f, err := os.OpenFile(filepath.Join(s.uidDir, "index.jsonl"), os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		t.Fatal(err)
@@ -177,7 +177,7 @@ func TestFsckOnAbsentBasketSaysSoAndCreatesNothing(t *testing.T) {
 	}
 }
 
-// TestFsckRefusesOperands is D3-38: an operand names nothing --fsck could act on,
+// TestFsckRefusesOperands: an operand names nothing --fsck could act on,
 // and accepting it silently would be the "accepted and ignored" option this program
 // refuses everywhere else (FR-30, NFR-4).
 func TestFsckRefusesOperands(t *testing.T) {
@@ -188,7 +188,7 @@ func TestFsckRefusesOperands(t *testing.T) {
 		t.Fatalf("--fsck with an operand exit = %d, want %d", code, exitFailure)
 	}
 	if !strings.Contains(errOut, "--fsck takes no operands") {
-		t.Errorf("stderr = %q, want the refusal of D3-38", errOut)
+		t.Errorf("stderr = %q, want the refusal of an operand", errOut)
 	}
 }
 
@@ -290,7 +290,7 @@ func TestFsckReportsContradictingRecords(t *testing.T) {
 	}
 }
 
-// TestListShowsWhatTheJournalNames is D3-37, the --list half of the §8 tails: a
+// TestListShowsWhatTheJournalNames is the --list half of the §8 tails: a
 // record with a state this program never writes is shown with that state and is not
 // an orphan, and a `missing` record — which 3d's compaction starts writing — is
 // shown with its verdict. Neither may vanish from the listing, because a listing

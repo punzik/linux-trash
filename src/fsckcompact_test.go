@@ -9,7 +9,7 @@ import (
 )
 
 // The compaction half of AC-22 (FR-45, FR-44): --fsck --compact rewrites the journal
-// and nothing else. The rules it must obey are D3-33's, and the gate for them is the
+// and nothing else. The rules it must obey are the ones below, and the gate for them is the
 // specification's own sentence: trashed records survive, restored/purged go, the file
 // does not grow, and everything that was restorable still is.
 //
@@ -120,7 +120,7 @@ func TestAC22EverythingRestorableAfterCompact(t *testing.T) {
 }
 
 // TestCompactIsIdempotent is the plan's gate line: a second compaction changes
-// nothing. D3-33 honours it by construction — nothing to drop and nothing to rewrite
+// nothing. The compaction honours it by construction — nothing to drop and nothing to rewrite
 // means no write at all — and this is where that construction is checked, on the
 // bytes rather than on a promise.
 func TestCompactIsIdempotent(t *testing.T) {
@@ -154,11 +154,10 @@ func TestCompactIsIdempotent(t *testing.T) {
 	}
 }
 
-// TestCompactResolvesTrashedWithoutObject is the one judgement the compaction makes
-// (D3-33): the record of an object that is gone says `missing` afterwards — the
-// verdict --fsck itself printed — and every consumer of that state answers it:
-// --list shows the mark, --state=missing finds it, and --purge refuses the record
-// with the reason purgeableState owes it.
+// TestCompactResolvesTrashedWithoutObject is the one judgement the compaction makes: the record of an object that is gone says
+// `missing` afterwards — the verdict --fsck itself printed — and every consumer of that
+// state answers it: --list shows the mark, --state=missing finds it, and --purge refuses
+// the record with the reason purgeableState owes it.
 func TestCompactResolvesTrashedWithoutObject(t *testing.T) {
 	s := newListScratch(t)
 	writeFile(t, filepath.Join(s.x, "one.txt"))
@@ -195,7 +194,7 @@ func TestCompactResolvesTrashedWithoutObject(t *testing.T) {
 	}
 }
 
-// TestCompactRemovesALeftover is D3-34's cleanup: a temporary file left by an
+// TestCompactRemovesALeftover: a temporary file left by an
 // interrupted compaction has a name the next run finds, and the run proceeds —
 // O_EXCL would otherwise turn the next compaction into an error it could avoid.
 // The leftover is also an object in the basket, so the run reports it as an orphan
@@ -231,7 +230,7 @@ func TestCompactRemovesALeftover(t *testing.T) {
 
 // TestCompactRefusesOverADirectoryLeftover is the same cleanup with the failure
 // kept: a directory under the temporary name is not the program's to remove (the
-// unlink removes names, never directories — D3-27's primitive set), so the run says
+// unlink removes names, never directories), so the run says
 // so and the journal is untouched.
 func TestCompactRefusesOverADirectoryLeftover(t *testing.T) {
 	s := newListScratch(t)
@@ -324,7 +323,7 @@ func TestCompactKeepsIDBytes(t *testing.T) {
 	}
 }
 
-// TestCompactSwapsTheStateInTheBytes is the byte-level promise of D3-33: the one
+// TestCompactSwapsTheStateInTheBytes is the byte-level promise: the one
 // rewrite the compaction makes swaps the state token in the line's own bytes and
 // changes nothing else — not the escaping, not the field order, not the absence of a
 // trailing newline. The journal here is hand-written and carries everything a re-encode
@@ -360,7 +359,7 @@ func TestCompactSwapsTheStateInTheBytes(t *testing.T) {
 }
 
 // TestCompactDropsMalformedEvenWhenNothingElseChanges is the unconditional half of
-// D3-33's first rule: the malformed lines go even when every good line is kept as it
+// The rule: the malformed lines go even when every good line is kept as it
 // is. A journal of damage and one good line compacts to the good line, byte for byte;
 // a journal of nothing but damage compacts to empty, and the --fsck that follows
 // exits 0 instead of reporting the same damage on every run forever.

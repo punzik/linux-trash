@@ -128,7 +128,7 @@ func TestHelpLinesFitTheWidth(t *testing.T) {
 // function: unimplementedNote() can return a correct list that printUsage never prints,
 // and a test made only of that function and pendingOptions() would agree with itself
 // while --help stays silent about what does not work yet. 3e registered the last option,
-// so the note is exercised on a held pending option (D3-46): the note is infrastructure
+// so the note is exercised on a held pending option: the note is infrastructure
 // for the stages that parse more than they run.
 func TestHelpPrintsTheUnimplementedNote(t *testing.T) {
 	holdOptionPending(t, "--init")

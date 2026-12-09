@@ -1,6 +1,6 @@
 package main
 
-// FR-29 with a real mount made by real root (stage 5d of dev/stage5.md).
+// FR-29 with a real mount made by real root (stage 5, substage 5d).
 //
 // The rule itself — a mount point strictly inside the operand refuses the move unless
 // --allow-mounted-subtrees says otherwise — is proved in the gate by

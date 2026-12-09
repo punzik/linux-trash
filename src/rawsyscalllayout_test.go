@@ -22,7 +22,7 @@ var allowedSyscallNumbers = map[string]bool{
 	"syscall.SYS_OPENAT":  true,
 	"syscall.SYS_MKDIRAT": true,
 	"sysFstatAt":          true, // newfstatat / fstatat, per architecture
-	"sysRenameat2":        true, // with RENAME_NOREPLACE (FR-30) and, once, with the literal 0 for the compaction swap (FR-45, D3-35); checked in syscalldiscipline_test.go
+	"sysRenameat2":        true, // with RENAME_NOREPLACE (FR-30) and, once, with the literal 0 for the compaction swap (FR-45); checked in syscalldiscipline_test.go
 	// The one ioctl of the program: TCGETS, which is what isatty(3) is. It joins the
 	// list because a raw call with a number nobody reviewed is invisible to every rule
 	// here (AC-24), not because it can change anything: see isTerminal.

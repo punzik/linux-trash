@@ -40,7 +40,7 @@ import (
 type fsView struct {
 	entries []mountEntry
 	err     error
-	// stderr is where the D4-4 fallback warning goes, once per invocation; a view
+	// stderr is where the fallback warning goes, once per invocation; a view
 	// built without it stays silent (test fixtures that build one directly).
 	stderr io.Writer
 	warned bool
@@ -73,7 +73,7 @@ func (v *fsView) rootOf(path string) (fsRootSelection, error) {
 	// fsRootOf keeps it for the one-shot case, and on this path it would be repeated
 	// once per operand.
 	//
-	// D4-4: an unusable table changes the chosen root to the one the device rule
+	// an unusable table changes the chosen root to the one the device rule
 	// names, and a silent fallback chooses someone else's basket without the user
 	// knowing — so the invocation says so, once. A table that was read but does not
 	// cover the path is not the case this warns about: the table answered, the

@@ -1022,9 +1022,10 @@ _require_tests_pass() {
 	return "$rc"
 }
 
-# The root-only set of stage 5 (dev/stage5.md). Every name here is a test that skips outside
-# root and must therefore pass inside this step; adding a case to the set means adding it here,
-# because the step proves what it ran rather than trusting the pattern to have matched.
+# The root-only set of stage 5, as dev/requirements.md §15 defines it. Every name here is a test
+# that skips outside root and must therefore pass inside this step; adding a case to the set means
+# adding it here, because the step proves what it ran rather than trusting the pattern to have
+# matched.
 _this_root() {
 	# A separate Go cache and HOME: this step is root, and a root-owned entry in the cache volume
 	# the other steps share would make later unprivileged runs fail on files they cannot write.

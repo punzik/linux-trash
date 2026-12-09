@@ -1,8 +1,8 @@
 package main
 
-// The two man pages are stage-4d deliverables (dev/stage4.md, D4-6): the English
+// The two man pages are deliverables of stage 4d: the English
 // doc/trash.1 and the Russian doc/trash.1.ru, same content, same option surface.
-// The gate image has no groff — D4-6 records the rendering as a host-side check
+// The gate image has no groff — the rendering is a host-side check
 // (work/render-man.sh) — so what the gate checks here is the content: the option
 // surface derived from the parser's own table, the literal EXTENSIONS header FR-2d
 // names, the hidden option of FR-58 kept out of both pages, the warnings worth
@@ -139,9 +139,9 @@ func TestManPagesCoverTheParserSurface(t *testing.T) {
 			}
 
 			// The two warnings, verbatim: they are program output, and the pages
-			// quote them by their text (D4-4 and the FR-25 sticky warning).
+			// quote them by their text (the mount-table fallback and the FR-25 sticky warning).
 			if !strings.Contains(text, strings.TrimRight(fallbackWarnLine, "\n")) {
-				t.Errorf("the page does not quote the D4-4 warning verbatim")
+				t.Errorf("the page does not quote the mount-table fallback warning verbatim")
 			}
 			if !strings.Contains(text, "does not support the sticky bit") {
 				t.Errorf("the page does not quote the sticky-bit warning")

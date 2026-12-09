@@ -4,7 +4,7 @@ package main
 // somewhere lives in this file, so the destructive surface of the mode is one screen a
 // reviewer can read at once rather than a trail through the selection code (NFR-4).
 //
-// The primitive is renameat2(RENAME_NOREPLACE) between two directory descriptors (D3-2):
+// The primitive is renameat2(RENAME_NOREPLACE) between two directory descriptors:
 // the basket's per-user directory, taken from the basket this run opened rather than from a
 // path, and the parent of the target, opened once here. No directory along the way is
 // created, and the target name is never opened, so a destination that already exists —
@@ -49,7 +49,7 @@ func restoreOne(it restoreItem, dirs *trashDirs, journal *indexJournal, o *optio
 	// The destination is checked where it is, not where the text about it says it is: the
 	// directory is resolved through the descriptor the rename will use, so a `src` that
 	// names the basket, a `--to` that names it, and a parent that is a symlink into it are
-	// all refused by the same rule (D3-15).
+	// all refused by the same rule.
 	landed, err := resolvedFDPath(parentFD)
 	if err != nil {
 		return &restoreFailure{id: id, reason: fmt.Sprintf("%s: %s", quoteName(target.dir), err)}
@@ -65,7 +65,7 @@ func restoreOne(it restoreItem, dirs *trashDirs, journal *indexJournal, o *optio
 	}
 
 	// Both directories are flushed before the journal is allowed to say the object moved
-	// (D3-4). The destination holds the object now, so a crash after this point leaves the
+	//. The destination holds the object now, so a crash after this point leaves the
 	// record claiming a move that no longer stands — `missing`, which --fsck owns — and the
 	// object itself is never in doubt. Skipping the source directory would leave the other
 	// shape of the same accident: a durable entry in a basket this run just emptied.
@@ -139,7 +139,7 @@ func restorableState(it restoreItem) error {
 	rec := it.rec
 	switch rec.State {
 	case stateStaged:
-		// D3-1: the move was journalled and did not complete. Whether the object moved is a
+		// The move was journalled and did not complete. Whether the object moved is a
 		// fact about the basket that --fsck is written to settle; --restore has no mandate
 		// to guess it, and guessing with a rename would be a write.
 		return errors.New("operation did not complete (state staged), run --fsck")
@@ -176,7 +176,7 @@ type restoreTarget struct {
 	name string
 }
 
-// resolveRestoreTarget computes the destination (D3-10, D3-12, D3-15). Every refusal here
+// resolveRestoreTarget computes the destination. Every refusal here
 // is a record that cannot be honoured without inventing where the file should go.
 func resolveRestoreTarget(it restoreItem, o *options, dirs *trashDirs) (restoreTarget, error) {
 	src := string(it.rec.Src)
@@ -225,11 +225,11 @@ func restoreNamedTarget(name string, o *options) (restoreTarget, error) {
 	// write did not use; a --to that is not there fails on the one open as
 	// `'<to>': no such file or directory`, which is the sentence this function used to give.
 	// Being inside the basket is refused further down, on the resolved path of the open that
-	// the rename will actually use (D3-15).
+	// the rename will actually use.
 	return restoreTarget{dir: o.to, name: name}, nil
 }
 
-// destinationInBasket is D3-15's rule in the place where the destination is known for both
+// destinationInBasket is the basket rule in the place where the destination is known for both
 // of its sources — the record's `src` and `--to`. The comparison is the component test
 // FR-24 holds an operand to, on the *resolved* path: a path inside any basket has a basket
 // component, which is why the same test also covers a symlink that walks into one, and why

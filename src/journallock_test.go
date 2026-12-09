@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// The lock of the journal under the compaction of FR-45 (D3-39): the lock is on the
+// The lock of the journal under the compaction of FR-45: the lock is on the
 // file, not on the name, and the compaction is the one place that renames the name.
 // These tests hold both halves — the comparison itself and the interleave it exists
 // for — away from index_test.go's NFR-9 ceiling.
@@ -59,7 +59,7 @@ func TestJournalIsNamed(t *testing.T) {
 }
 
 // TestOpenIndexLandsOnTheJournalTheNamePointsAt is the FR-43 side of the compaction
-// swap (D3-39): the lock is on the file, not on the name, so an opener that got
+// swap: the lock is on the file, not on the name, so an opener that got
 // there before --fsck --compact renamed the journal must not append its record to
 // the detached old inode — the object would survive and the record would be lost.
 // The test builds exactly that interleave: the compaction holds the lock, the opener
@@ -150,8 +150,8 @@ const (
 	purgeLockID       = "260101000000-lockme"
 )
 
-// TestPurgeHoldsTheJournalLockAcrossTheQuestion pins D3-22's holding at the one
-// deterministic parking point: the journal is opened under the flock before the D3-3
+// TestPurgeHoldsTheJournalLockAcrossTheQuestion pins where the lock is held, at the one
+// deterministic parking point: the journal is opened under the flock before the
 // question, so the numbers the user answers about are the numbers the run acts on.
 // Moving `defer journal.close()` above the question would release the lock while the
 // question is blocked, and every other test would stay green — this is the test that
@@ -262,7 +262,7 @@ func TestPurgeHoldsTheJournalLockAcrossTheQuestion(t *testing.T) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("the --purge child never held the journal lock while asking (D3-22)")
+			t.Fatal("the --purge child never held the journal lock while asking")
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -302,7 +302,7 @@ func TestPurgeHoldsTheJournalLockAcrossTheQuestion(t *testing.T) {
 }
 
 // runPurgeLockChild is the body of the test in the child process: a --purge run whose
-// stdin is the parent's pipe, so it blocks at the D3-3 question with the lock in hand.
+// stdin is the parent's pipe, so it blocks at the question with the lock in hand.
 // The hidden FR-58 option forges the terminal answer the question requires, which is
 // what lets a pipe stand in for a terminal here.
 func runPurgeLockChild(t *testing.T) {

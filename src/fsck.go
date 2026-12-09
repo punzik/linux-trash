@@ -21,7 +21,7 @@ package main
 // it, and a filesystem that never had a basket is told so and left alone (FR-50's
 // rule, inherited).
 //
-// What counts as a discrepancy (D3-31) is five things, and the error record is the
+// What counts as a discrepancy is five things, and the error record is the
 // subtle one: `error` says the move did not happen, so the object's absence from the
 // basket is the record's own content and not damage — but an `error` record with the
 // object in the basket contradicts itself, and the owner of contradictions is --fsck
@@ -33,7 +33,7 @@ import (
 	"sort"
 )
 
-// fsckFinding is one discrepancy of the report, in the shape D3-32 prints: the kind
+// fsckFinding is one discrepancy of the report, in the shape --fsck prints: the kind
 // names what is wrong, the id names the object it is about.
 type fsckFinding struct {
 	kind string
@@ -46,11 +46,11 @@ func (f fsckFinding) String() string {
 }
 
 // fsckMode runs the check. The order of work is the order the failures are reported
-// in: the operands are refused before anything is opened (D3-38), an unreadable
+// in: the operands are refused before anything is opened, an unreadable
 // working directory or mount table before the basket, the basket before the journal,
 // and the journal before the directory listing — the same order --list follows.
 func fsckMode(o *options, _ io.Reader, stdout, stderr io.Writer) int {
-	// D3-38: --fsck checks the basket of the filesystem the process stands on, and
+	// --fsck checks the basket of the filesystem the process stands on, and
 	// there is no operand that could change that. One silently ignored operand would
 	// be the "accepted and ignored" option this program refuses everywhere else
 	// (FR-30, NFR-4), so the refusal is loud.
@@ -77,7 +77,7 @@ func fsckMode(o *options, _ io.Reader, stdout, stderr io.Writer) int {
 	if dirs.absent {
 		// A filesystem that never had a basket has nothing to check: that is the
 		// absence of discrepancies, not a failure, and saying so costs one line
-		// (the --purge precedent, D3-29).
+		// (the --purge precedent).
 		diagf(stderr, "nothing to check: %s does not exist", quoteName(dirs.uidPath))
 		return exitOK
 	}
@@ -85,7 +85,7 @@ func fsckMode(o *options, _ io.Reader, stdout, stderr io.Writer) int {
 	// The journal is opened for writing only when a rewrite was asked for, and only
 	// when it exists: openIndex would create a journal that is not there, and a mode
 	// whose whole job is reporting must not create the thing it reports on. With
-	// --compact the lock is taken before the snapshot for the reason D3-22 gives:
+	// --compact the lock is taken before the snapshot for the same reason:
 	// the rewrite must act on the journal as it is at the moment of the swap, not on
 	// a picture taken before someone else's move landed.
 	var journal *indexJournal
@@ -132,7 +132,7 @@ func fsckMode(o *options, _ io.Reader, stdout, stderr io.Writer) int {
 }
 
 // fsckFindings compares the journal with the basket directory and returns every
-// discrepancy (D3-31). Both reads are relative to the per-user descriptor, so nothing
+// discrepancy. Both reads are relative to the per-user descriptor, so nothing
 // here walks a path (FR-27), and the id that reaches a message has passed usableObjectID
 // in the reader, which is what makes quoteName in the report enough (NFR-8).
 func fsckFindings(records map[string]indexRecord, present map[string]bool) []fsckFinding {
@@ -146,7 +146,7 @@ func fsckFindings(records map[string]indexRecord, present map[string]bool) []fsc
 		rec := records[id]
 		switch rec.State {
 		case stateStaged:
-			// D3-1: a fact to show, not an error to overwrite. Whether the object
+			// A fact to show, not an error to overwrite. Whether the object
 			// moved is answered by the missing mark below, and the staged record
 			// stays until the user decides.
 			out = append(out, fsckFinding{kind: "staged", id: id,
@@ -174,7 +174,7 @@ func fsckFindings(records map[string]indexRecord, present map[string]bool) []fsc
 			// Settled history: true statements about objects that are gone by
 			// the program's own account. Not discrepancies.
 		default:
-			// A state this program never writes. The record is kept (D3-33) and
+			// A state this program never writes. The record is kept and
 			// reported here, because a journal line nobody can name is exactly
 			// what --fsck exists to find.
 			out = append(out, fsckFinding{kind: "unknown", id: id,
@@ -185,7 +185,7 @@ func fsckFindings(records map[string]indexRecord, present map[string]bool) []fsc
 	// at all, or a settled one (restored/purged say the object is gone by the
 	// program's account, so an object here is unaccounted — L-3). A record in any
 	// other state, including one with a state this program does not know, names the
-	// object and is not an orphan (§8 tail: --list learned the same rule in D3-37).
+	// object and is not an orphan (§8 tail: --list follows the same rule).
 	for name := range present {
 		rec, ok := records[name]
 		if !ok {

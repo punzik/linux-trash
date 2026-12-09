@@ -1,7 +1,7 @@
 package main
 
-// D4-4 (dev/stage4.md): an unusable mount table changes the chosen trash root to the
-// one the device rule names, and since the decision of 2026-12-07 that fallback says so
+// An unusable mount table changes the chosen trash root to the one the device rule
+// names, and since the decision of 2026-12-07 that fallback says so
 // — once per invocation — because a silent fallback chooses someone else's basket
 // without the user knowing. These tests pin the warning itself, its boundary (a table
 // that was read but does not cover the path is not "unreadable"), and the end-to-end
@@ -17,7 +17,7 @@ import (
 	"testing"
 )
 
-// fallbackWarnLine is the D4-4 warning exactly as diagf prints it, prefix included:
+// fallbackWarnLine is that warning exactly as diagf prints it, prefix included:
 // the assertions compare whole output, so a second warning or a reworded one fails.
 const fallbackWarnLine = "trash: warning: mount table unreadable, falling back to device rules\n"
 
@@ -61,7 +61,7 @@ func TestFallbackWarnsOncePerInvocation(t *testing.T) {
 	}
 }
 
-// TestFallbackStaysSilentWithAUsableTable is the boundary D4-4 records: a table that
+// TestFallbackStaysSilentWithAUsableTable is the other side of that boundary: a table that
 // was read but does not cover the path falls back without a warning — the table
 // answered, the answer simply did not name a mount point, and the device rule is the
 // next witness rather than a substitute for a broken one — and a covering table does
@@ -119,11 +119,11 @@ func TestFsRootOfWarnsOnUnusableTable(t *testing.T) {
 	}
 }
 
-// TestFallbackWarnsInEveryMode pins the wiring D4-4 spread over the mode constructors:
+// TestFallbackWarnsInEveryMode pins the wiring spread over the mode constructors:
 // every mode resolves its root through a view, and a mode that forgets to pass its
 // stderr would keep this test red. The move case above is the full end to end; these
 // are the wiring half. The basket name cannot exist, so each mode lands on its
-// "nothing here" line and the only warning-bearing stderr is the D4-4 one; the mode's
+// "nothing here" line and the only warning-bearing stderr is that one; the mode's
 // own exit code is not part of this contract and is not asserted.
 func TestFallbackWarnsInEveryMode(t *testing.T) {
 	scratch := t.TempDir()
@@ -149,7 +149,7 @@ func TestFallbackWarnsInEveryMode(t *testing.T) {
 	}
 }
 
-// TestMoveWarnsOnUnusableMountTable is D4-4's case end to end: TRASH_MOUNTINFO points at
+// TestMoveWarnsOnUnusableMountTable is that case end to end: TRASH_MOUNTINFO points at
 // a broken file, the run says so once, and the object still goes somewhere accounted —
 // the basket the device rule names — rather than into a root nobody declared. The corpus
 // runs with a valid synthetic table, so the warning cannot reach it; that the corpus

@@ -90,7 +90,7 @@ func TestDeletionAllowListHasNoStaleEntries(t *testing.T) {
 // not excuse. It is the textual half of the negative control in
 // TestGuardAcceptsLegitimateOpens: "no hits at all" stopped being the right question when
 // 3c put the two unlinkat primitives of --purge on the list, and what the control has to
-// prove is that nothing *else* is destructive (AC-24, D3-5).
+// prove is that nothing *else* is destructive (AC-24).
 func unexcusedDeletionHits(t *testing.T, dir string) []string {
 	t.Helper()
 	hits, err := scanForDeletions(dir)
@@ -104,12 +104,12 @@ func unexcusedDeletionHits(t *testing.T, dir string) []string {
 // the destructive surface of the product is written out as a literal here, so a third site
 // has to change this line too. An allow-list that only ever grows is a list nobody reads,
 // and the stage that adds --fsck --compact has to say what it added rather than inherit an
-// exemption (AC-24, NFR-4, D3-5). Staleness is a different check and lives elsewhere:
+// exemption (AC-24, NFR-4). Staleness is a different check and lives elsewhere:
 // TestRenameIsAlwaysNoreplace runs allowListIsExact over the sites the guard really finds.
 func TestDeletionSurfaceIsPinned(t *testing.T) {
 	want := map[string]bool{
 		"sys_linux.go:SYS_UNLINK#1": true, // unlinkNameFD: flags 0, removes a name (FR-55)
-		"sys_linux.go:SYS_UNLINK#2": true, // removeEmptyDirFD: AT_REMOVEDIR, an empty directory (D3-27)
+		"sys_linux.go:SYS_UNLINK#2": true, // removeEmptyDirFD: AT_REMOVEDIR, an empty directory
 	}
 	if len(deletionAllowed) != len(want) {
 		t.Fatalf("the destructive surface is %v, want %v", deletionAllowed, want)

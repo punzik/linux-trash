@@ -283,7 +283,7 @@ func (j *indexJournal) journalFailed(rec indexRecord, reason error) error {
 //   - an id containing a separator, refused since 1c for the reason N-g gives;
 //   - `.` and `..`, which are not names of anything: inside `<uid>/` they are the directory
 //     itself and its parent, so a record holding one describes an object that cannot exist,
-//     and `--list` would print the parent directory as a missing object (D3-13). `--restore`
+//     and `--list` would print the parent directory as a missing object. `--restore`
 //     takes the id from the same journal and turns it into one component of a rename, so an
 //     id like this is the shortest path from a damaged journal to a write outside the basket.
 func usableObjectID(id byteString) bool {

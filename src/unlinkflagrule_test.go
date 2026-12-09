@@ -68,7 +68,7 @@ func checkUnlinkFlags(info *types.Info, typePkg *types.Package, flags ast.Expr, 
 // allowed because --purge removes (FR-55), and what makes it allowed is the flag word: one
 // primitive removes a name, one removes an empty directory, and a third flag would be a third
 // operation nobody reviewed. The position comes from rawSyscallLayouts rather than from a
-// constant here, for the reason R11-1 gives, and the file rule is the one D3-5 makes: the
+// constant here, for the reason R11-1 gives, and the file rule is this one: the
 // destructive primitive is one file a reviewer can read at once, so an unlinkat anywhere else
 // is a violation even where the textual allow-list would not notice it.
 func unlinkFlagViolations(info *types.Info, typePkg *types.Package, fset *token.FileSet,
@@ -97,7 +97,7 @@ func unlinkFlagViolations(info *types.Info, typePkg *types.Package, fset *token.
 			if base := filepath.Base(pos.Filename); base != "sys_linux.go" {
 				problems = append(problems, fmt.Sprintf(
 					"%s: the unlinkat call is in %s, want sys_linux.go: the destructive primitive is "+
-						"one file a reviewer can read at once (NFR-4, D3-5)", pos, base))
+						"one file a reviewer can read at once (NFR-4)", pos, base))
 			}
 			if layout.flagsArg >= len(call.Args) {
 				problems = append(problems, fmt.Sprintf(

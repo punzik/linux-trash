@@ -52,7 +52,7 @@ func TestVersionAndHelp(t *testing.T) {
 // test, and puts it back at the end. 3e registered the last mode of stage 3, so the
 // dispatch refusal no longer has a real trigger — but it is the safety net the run()
 // dispatch promises for the stages that add modes, and this keeps it honest from the
-// entry point (the sibling of holdOptionPending in cli_test.go, same D3-46 reasoning).
+// entry point (the sibling of holdOptionPending in cli_test.go, the same reasoning).
 func holdModeUnregistered(t *testing.T, m mode) {
 	t.Helper()
 	old, had := modes[m]

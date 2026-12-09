@@ -12,7 +12,7 @@ package main
 //   - `src` is a target only if it is absolute. FR-41 promises an absolute path with the
 //     directory part resolved, so an empty or a relative one is damage, and resolving it
 //     against the working directory would move the object to wherever the person happened
-//     to be standing (D3-10, D3-12 — the same silent swap of coordinates that made the
+//     to be standing (the same silent swap of coordinates that made the
 //     `$PWD` major of 3a).
 //   - the object has to be in the basket. A `trashed` record whose object is gone is
 //     `missing`; `--list` says so, and restoring it would create a file out of a sentence.
@@ -58,7 +58,7 @@ func (e *restoreFailure) Error() string {
 // restoreMode resolves the filesystem, reads the journal and the basket, selects what the
 // command line asked for, and hands each record to the write side.
 func restoreMode(o *options, _ io.Reader, stdout, stderr io.Writer) int {
-	// An option given with an empty value is not an option left out (D3-11): --path= would
+	// An option given with an empty value is not an option left out: --path= would
 	// select nothing while looking like a selection, and --to= would name the empty string
 	// as a directory. X-25 refuses an empty value for the same reason in --state and --fs.
 	optEmpty := map[string]string{"--path": o.path, "--to": o.to}
@@ -140,11 +140,11 @@ func restoreMode(o *options, _ io.Reader, stdout, stderr io.Writer) int {
 		// One line, not silence, for both shapes of an empty basket, because "nothing to
 		// restore" and "I did not understand you" must not sound alike — and the same exit 0,
 		// because --all names a scope rather than an object and an empty scope is a complete
-		// answer (D3-17). The sentence differs where the fact differs: the first says there is
+		// answer. The sentence differs where the fact differs: the first says there is
 		// no basket to read, the second that the basket is there and holds no live entry to
 		// bring back. Neither creates the basket it was only asked about. The word is "entry"
 		// and not "object": the basket may hold a file whose record is settled (an orphan,
-		// which --list shows), and claiming it holds no objects contradicted that line (D3-29).
+		// which --list shows), and claiming it holds no objects contradicted that line.
 		if dirs.absent {
 			diagf(stderr, "nothing to restore: %s does not exist", quoteName(dirs.uidPath))
 		} else {
@@ -154,7 +154,7 @@ func restoreMode(o *options, _ io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	failed := 0
-	// A path selector that matched nothing is a failure (D3-17): the line named something
+	// A path selector that matched nothing is a failure: the line named something
 	// concrete, the way an id does, and silence would leave the user to find out that
 	// nothing came back. --all is the opposite case — it names a scope rather than an
 	// object, and an empty scope is a complete answer — which is why the absent basket
@@ -210,7 +210,7 @@ func boolExit(failed bool) int {
 // notes.txt` is one selection written twice, and `--path=notes.txt notes.txt` names one place
 // once. Ids and path operands do not mix, and combinations.go has already refused a line
 // that tries (rev.35). The second result lists the ids that named no record; the third is the
-// sentence to report for each path selector that matched nothing (D3-21), which the caller
+// sentence to report for each path selector that matched nothing, which the caller
 // prints as a failure of its own.
 func selectRestoreItems(records map[string]indexRecord, present map[string]bool,
 	o *options) ([]restoreItem, []string, []string) {
@@ -281,7 +281,7 @@ func selectRestoreItems(records map[string]indexRecord, present map[string]bool,
 		if pathMatches > 0 {
 			continue
 		}
-		// The two ways of selecting nothing get different sentences (D3-21). The value is
+		// The two ways of selecting nothing get different sentences. The value is
 		// reported as resolved rather than as typed, because that is what was compared and
 		// what the user has to be able to check against the listing.
 		line := "no entry recorded from " + quoteName(sel.resolved)

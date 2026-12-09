@@ -1,6 +1,6 @@
 package main
 
-// FR-13's decision, told apart from its two inputs (stage 5, dev/stage5.md 5b).
+// FR-13's decision, told apart from its two inputs (stage 5, substage 5b).
 //
 // The rule has two halves: an object is write-protected when W_OK answers EACCES, and root is
 // never told that anything is. Pinning the second through `writeProtected` is impossible on a

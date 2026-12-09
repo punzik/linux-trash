@@ -62,7 +62,7 @@ func writeListTable(items []listItem, trashPath string, free int64, stdout io.Wr
 
 // writeListJSON prints the machine-readable listing (FR-50): one JSON object per line and
 // no human text in stdout, which is why the summary line of D-19 has no place here. Field
-// names are the journal's own (D3-8) so that a script reading the listing reads the same
+// names are the journal's own so that a script reading the listing reads the same
 // names it reads from index.jsonl; `missing` and `orphan` are the two facts only the
 // listing can know.
 //
@@ -94,7 +94,7 @@ func writeListJSON(items []listItem, trashPath string, stdout io.Writer, stderr 
 		if it.orphan {
 			rec["orphan"] = true
 		}
-		// The six fields D3-8 promises from the record. They are printed together and
+		// The six fields `--json` promises from the record. They are printed together and
 		// under the names the journal uses, so `--json` and `index.jsonl` can be read by
 		// the same code — which is also why `mode` stays the octal *string* of FR-41
 		// rather than becoming a number here: two spellings of one value in two files is

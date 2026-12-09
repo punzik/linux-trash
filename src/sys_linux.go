@@ -18,7 +18,7 @@ import (
 // for the same reason renameNoReplace does: the guard reads the flag word of a raw call
 // at the call site, and a flag that reaches the kernel through a parameter is a flag no
 // rule can vouch for. purgeops.go is what decides *which* of the two an object gets, and
-// that decision is one screen a reviewer can read (NFR-4, D3-5).
+// that decision is one screen a reviewer can read (NFR-4).
 
 // Kernel constants that the syscall package does not export.
 const (
@@ -95,7 +95,7 @@ func openatDir(dirFD int, name string, noFollow bool) (int, error) {
 // faccessat, fstatfs, a further openat and renameat2 - and the object itself is still
 // opened on its own, so no check learns less than before. The restore side keeps a readable
 // parent on purpose: it flushes that directory with fsync before the journal may say the
-// object moved (D3-4), and fsync on an O_PATH descriptor is EBADF.
+// object moved, and fsync on an O_PATH descriptor is EBADF.
 func openatDirSearch(dirFD int, name string) (int, error) {
 	return syscall.Openat(dirFD, name, oPath|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
 }
@@ -190,7 +190,7 @@ func unlinkNameFD(dirFD int, name string) error {
 }
 
 // removeEmptyDirFD removes one directory relative to dirFD, and the kernel refuses unless
-// it is empty (ENOTEMPTY otherwise). It exists because D3-27 lets --purge take away a tree
+// it is empty (ENOTEMPTY otherwise). It exists because --purge takes away a tree
 // that `-r` moved in with one rename: the files inside go through unlinkNameFD, the
 // directories bottom-up through this one, and a directory that is not empty is left where
 // it is rather than walked into.
@@ -391,9 +391,9 @@ func openatJournal(dirFD int, name string) (int, error) {
 // there. O_EXCL is the point of this one and the difference from the journal open: the
 // temporary file is created new and never replaces anything, so a leftover of an
 // interrupted compaction is an error (EEXIST) rather than something to overwrite
-// silently. The caller removes a leftover deliberately (unlinkNameFD, D3-5) before
+// silently. The caller removes a leftover deliberately (unlinkNameFD) before
 // calling here. The key this site adds to the allow-list is
-// `sys_linux.go:O_CREAT|O_EXCL|O_WRONLY#2` (dev/allowlist.md, D3-36).
+// `sys_linux.go:O_CREAT|O_EXCL|O_WRONLY#2` (dev/allowlist.md).
 func openatTemp(dirFD int, name string) (int, error) {
 	const tempFlags = syscall.O_WRONLY | syscall.O_CREAT | syscall.O_EXCL | syscall.O_NOFOLLOW
 	p, err := syscall.BytePtrFromString(name)
@@ -415,7 +415,7 @@ func openatTemp(dirFD int, name string) (int, error) {
 //
 // The overwrite is the reason this call is narrow: it is relative to two descriptors of
 // one directory, it takes the flag word as the literal 0 at the call site, and the
-// discipline rule (D3-35) allows exactly one such call in the program, here. What the
+// discipline rule allows exactly one such call in the program, here. What the
 // caller swaps is decided in fsckops.go under the journal's flock, and the commit point
 // of the whole compaction is this call: before it the old journal is intact, after it
 // the new one is.

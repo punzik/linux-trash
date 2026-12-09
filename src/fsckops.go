@@ -15,7 +15,7 @@ package main
 // crash can leave is a directory flush away (and the message below says so). The
 // temporary file is created with O_EXCL and never replaces anything by itself, so the
 // one place where this program overwrites a destination by design is that single
-// rename, audited by the rule of D3-35.
+// rename, audited by the rule of FR-30.
 
 import (
 	"bufio"
@@ -29,13 +29,13 @@ import (
 // compactTmpName is the temporary file of one compaction, next to the journal it
 // replaces. The name is fixed rather than random on purpose: a leftover of an
 // interrupted compaction then has a name the next run can find and remove, instead of
-// accumulating under unique names nobody will ever clean (D3-34).
+// accumulating under unique names nobody will ever clean.
 const compactTmpName = "index.jsonl.compact"
 
 // journalLine is one line of the journal as the reader saw it: the text as it is on
 // disk and the record it parsed into. Only lines that parsed are kept — the malformed
 // ones are counted and dropped, the way readIndex skips them — and the text travels
-// with the record because --fsck --compact keeps what it keeps byte for byte (D3-33):
+// with the record because --fsck --compact keeps what it keeps byte for byte:
 // a re-encode would normalize the journal through encoding/json even where nothing was
 // wrong with the line.
 type journalLine struct {
@@ -138,7 +138,7 @@ func readIndexLines(dirFD int, stderr io.Writer) (*fsckJournal, error) {
 	return jl, nil
 }
 
-// compactIndex rewrites the journal under the flock the caller holds (D3-33, D3-34).
+// compactIndex rewrites the journal under the flock the caller holds.
 // If the last usable record for an ID is restored or purged, drop all its lines:
 // deleting just the last one would make an earlier state current again (AC-22).
 // For other IDs, malformed and historical restored/purged lines are still dropped;
@@ -150,7 +150,7 @@ func readIndexLines(dirFD int, stderr io.Writer) (*fsckJournal, error) {
 //
 // present is the basket directory as it was read under the same lock: the rewrite
 // judges the object's absence by it, and judging by a snapshot taken before the lock
-// would let a parallel move turn a live record into "missing" (D3-22's rule).
+// would let a parallel move turn a live record into "missing" (the rule of the lock).
 func compactIndex(dirFD int, jl *fsckJournal, records map[string]indexRecord, present map[string]bool) error {
 	kept := make([]journalLine, 0, len(jl.lines))
 	changed := false
@@ -192,7 +192,7 @@ func compactIndex(dirFD int, jl *fsckJournal, records map[string]indexRecord, pr
 	}
 	if jl.malformed > 0 {
 		// The malformed lines are dropped by the rewrite even when every good line
-		// is kept as it is: D3-33 states the drop unconditionally, and a journal of
+		// is kept as it is: the drop is unconditional, and a journal of
 		// nothing but damage then compacts to an empty file instead of reporting
 		// the same damage on every run forever.
 		changed = true
@@ -207,7 +207,7 @@ func compactIndex(dirFD int, jl *fsckJournal, records map[string]indexRecord, pr
 	// A leftover of an interrupted compaction is removed deliberately before the
 	// create: O_EXCL would otherwise turn the next run into an error it could have
 	// avoided, and the name is this program's own (compactTmpName), never a user's.
-	// unlinkNameFD is the primitive D3-5 allow-listed for exactly this reuse.
+	// unlinkNameFD is the primitive allow-listed for exactly this reuse.
 	if err := unlinkNameFD(dirFD, compactTmpName); err != nil && err != syscall.ENOENT {
 		return fmt.Errorf("cannot remove the leftover %s: %w", quoteName(compactTmpName), err)
 	}
@@ -252,7 +252,7 @@ func compactIndex(dirFD int, jl *fsckJournal, records map[string]indexRecord, pr
 	if err := fsyncFD(dirFD); err != nil {
 		// The swap happened and the directory may not remember it. Saying "the
 		// journal is compacted" here would be a success the filesystem cannot back
-		// (the D3-4 rule in the other direction), so the message names what is
+		// (the same rule in the other direction), so the message names what is
 		// known and what is not — and a repeat run is safe either way.
 		return fmt.Errorf("compacted %s but the directory could not be flushed: %v"+
 			" (run trash --fsck again)", quoteName(indexName), err)

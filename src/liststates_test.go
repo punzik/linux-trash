@@ -73,7 +73,7 @@ func TestListReportsAnErrorRecordTheWayTheJournalLeftIt(t *testing.T) {
 	}
 
 	// And the reason the journal recorded reaches the machine-readable listing: `err` is a
-	// field of the record, D3-8 promises the record as it is, and this is the one state
+	// field of the record, `--json` promises the record as it is, and this is the one state
 	// where the listing would otherwise lose the sentence the user needs.
 	code, jsonOut, errOut := runFrom(t, s.x, "--list", "--all", "--json")
 	if code != exitOK {
@@ -105,7 +105,7 @@ func TestListReportsAnErrorRecordTheWayTheJournalLeftIt(t *testing.T) {
 }
 
 // TestStagedRecordSurvivesTheMissingMark is the human side of the same rule, and the case
-// D3-1 names: the user who sees this line is looking at an interrupted operation, and the
+// The rule at hand: the user who sees this line is looking at an interrupted operation, and the
 // word that tells them to run `--fsck` must not have been overwritten by the word that
 // only says the file is not in the basket.
 func TestStagedRecordSurvivesTheMissingMark(t *testing.T) {

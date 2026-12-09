@@ -386,7 +386,7 @@ func TestNoDeletionCallsOutsideAllowedFiles(t *testing.T) {
 	}
 	// Pinned as literals next to openFlagsAllowed, the way the deletion surface is
 	// pinned in TestDeletionSurfaceIsPinned: the allow-list opened at stage 1b with
-	// one entry and 3d added the compaction temporary file (D3-36), so what it may
+	// one entry and 3d added the compaction temporary file, so what it may
 	// contain is written as literals, not as "not empty" — a third destructive open
 	// has to change this line too, a reviewed diff and not only a map entry (AC-24).
 	if len(openFlagsAllowed) != len(journalOpenKeys)+len(compactOpenKeys) {

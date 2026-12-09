@@ -1,7 +1,7 @@
 package main
 
 // The two kinds of name --restore takes (FR-52, rev.35): an id is the value of the
-// option, a source path is an operand. The selection itself is --path's rule (D3-20),
+// option, a source path is an operand. The selection itself is --path's rule,
 // so these cases are about the operand spelling: what it resolves against, what it
 // selects, and what a line that tries both kinds of name answers.
 
@@ -16,7 +16,7 @@ import (
 // rev.35): what the user typed to trash the object is what they type to bring it back. The
 // name is resolved against the working directory, so the same word works from the directory
 // the object left; a relative path with a directory part and a trailing slash work too, and
-// the rule for a directory is --path's (D3-20).
+// the rule for a directory is --path's.
 func TestRestoreByAPathOperandRestoresTheEntryFromIt(t *testing.T) {
 	s := newListScratch(t)
 	writeFile(t, filepath.Join(s.x, "one.txt"))
@@ -54,7 +54,7 @@ func TestRestoreByAPathOperandRestoresTheEntryFromIt(t *testing.T) {
 	}
 }
 
-// TestRestorePathOperandSelectsADirectory is D3-20's rule reached through the operand: a
+// TestRestorePathOperandSelectsADirectory is the grouping rule reached through the operand: a
 // directory names the group of objects trashed from inside it, and only those.
 func TestRestorePathOperandSelectsADirectory(t *testing.T) {
 	s := newListScratch(t)
@@ -104,7 +104,7 @@ func TestRestoreRefusesAnIDNextToAPathOperand(t *testing.T) {
 	}
 }
 
-// TestRestoreNamesAnOperandPathThatHasNoRecord is D3-21 through the operand spelling: the
+// TestRestoreNamesAnOperandPathThatHasNoRecord is the naming rule through an operand: the
 // path named no entry, and the answer names the path as resolved rather than as typed, so
 // that the user can check it against the listing.
 func TestRestoreNamesAnOperandPathThatHasNoRecord(t *testing.T) {
@@ -267,7 +267,7 @@ func TestRestoreByARelativePathWhoseParentIsGone(t *testing.T) {
 	}
 }
 
-// TestRestoreSecondRunByOperandSaysItWasAlreadyRestored is D3-21 through the operand: the
+// TestRestoreSecondRunByOperandSaysItWasAlreadyRestored is the naming rule again: the
 // path is a concrete name, and the second run answers that everything recorded from it has
 // already come back rather than succeeding in silence.
 func TestRestoreSecondRunByOperandSaysItWasAlreadyRestored(t *testing.T) {

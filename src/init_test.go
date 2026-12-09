@@ -172,7 +172,7 @@ func TestAC12InitMakesStickyRootOwnedBasket(t *testing.T) {
 		}
 
 		// Idempotence: the second run is exit 0 without changes, and -v of a run that
-		// created nothing says nothing (FR-57, D3-43).
+		// created nothing says nothing (FR-57).
 		before, err := lstatPath(filepath.Join(mnt, trashDirName))
 		if err != nil {
 			t.Fatal(err)
@@ -193,7 +193,7 @@ func TestAC12InitMakesStickyRootOwnedBasket(t *testing.T) {
 		}
 
 		// Two operands on one filesystem name one basket: it is created once and
-		// reported once (D3-40), on a filesystem where nothing exists yet.
+		// reported once, on a filesystem where nothing exists yet.
 		mnt2 := mountTmpfs(t, base, "mnt2")
 		d1 := filepath.Join(mnt2, "one")
 		d2 := filepath.Join(mnt2, "two")
@@ -213,7 +213,7 @@ func TestAC12InitMakesStickyRootOwnedBasket(t *testing.T) {
 		}
 
 		// An operand that does not exist yet is still an operand: the mount table
-		// answers for the path where the object will be (D3-40).
+		// answers for the path where the object will be.
 		missing := filepath.Join(mnt2, "not-there")
 		code, out, errOut = runOnce(t, "--init", missing)
 		if code != exitOK {
@@ -275,7 +275,7 @@ func TestAC12RefusesUnsafeBasket(t *testing.T) {
 		// docker; a map write is only accepted from the process that made the namespace).
 		// The case belongs to the root-only suite of stage 5, where trashdir_test.go
 		// already sends every owner-mismatch case; the branch itself is pinned by the
-		// unit test below until then, and the record is in dev/stage4.md (D4-2) and
+		// unit test below until then, and the record is in the handoff and
 		// dev/handoff.md so stage 5 does not rediscover the wall.
 
 		t.Run("the uid directory is a symbolic link", func(t *testing.T) {
@@ -402,7 +402,7 @@ func TestCheckPerUserStatBranches(t *testing.T) {
 	}
 }
 
-// TestAC12RefusesNonRoot is the refusal D3-41 puts before the first syscall: the
+// TestAC12RefusesNonRoot is the refusal before the first syscall: the
 // unprivileged run of the suite is exactly the run FR-57 excludes, and the refusal must
 // leave no basket behind — on a directory the caller owns, mkdirat would succeed and
 // create a basket of the wrong owner, which is worse than no basket.

@@ -7,14 +7,14 @@ import (
 	"testing"
 )
 
-// How --restore decides what to restore (FR-52, D3-16, D3-17, D3-20, D3-21): the ids, --all,
+// How --restore decides what to restore (FR-52): the ids, --all,
 // --path, and what each of them answers when it names nothing. The operand spelling of a
 // source path lives in restoreoperand_test.go (FR-52, rev.35). The cases are apart from the
 // write itself, which lives in restore_test.go and restoredamage_test.go, because a selection
 // bug shows up as the wrong set of objects moving — a fact about the command line rather than
 // about the destination.
 
-// TestRestoreRefusesAnEmptyOptionValue is D3-11. An empty value is an accident with a shell
+// TestRestoreRefusesAnEmptyOptionValue: an empty value is an accident with a shell
 // variable, and the two options that take a path both answer it before touching anything.
 func TestRestoreRefusesAnEmptyOptionValue(t *testing.T) {
 	s := newListScratch(t)
@@ -93,7 +93,7 @@ func TestRestoreWithoutASelectionIsFR52(t *testing.T) {
 	}
 }
 
-// TestRestoreNamesEveryUnknownIDItWasGiven is D3-17's per-record rule applied to ids: the
+// TestRestoreNamesEveryUnknownIDItWasGiven is the per-record rule applied to ids: the
 // user who names three objects gets three answers, and the run's exit code is the failure of
 // the whole, not of the first object alone.
 func TestRestoreNamesEveryUnknownIDItWasGiven(t *testing.T) {
@@ -183,7 +183,7 @@ func TestRestorePathSelectsTheRecordsOfOneSourcePath(t *testing.T) {
 	}
 }
 
-// TestRestorePathNamesAPathItHasNoRecordsFor is D3-21: a --path that matches nothing is a
+// TestRestorePathNamesAPathItHasNoRecordsFor: a --path that matches nothing is a
 // failure of the same kind as an unknown id, because the line named something concrete. With
 // the success path silent, exit 0 and no output would leave the user to find out by looking.
 func TestRestorePathNamesAPathItHasNoRecordsFor(t *testing.T) {

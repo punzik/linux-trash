@@ -4,11 +4,11 @@ package main
 //
 // This is the first mode that removes anything, so the file is split along that line the
 // way 3b split --restore: what the run decided to do lives here, and the one place where a
-// name leaves the filesystem lives in purgeops.go (NFR-4, D3-5). A reviewer reading this
+// name leaves the filesystem lives in purgeops.go (NFR-4). A reviewer reading this
 // file sees the selection, the snapshot and the question; a reviewer reading purgeops.go
 // sees what the run was allowed to do, and it fits on one screen.
 //
-// The order of steps is a rule rather than a preference (D3-22, D3-4):
+// The order of steps is a rule rather than a preference:
 //
 //	openIndex (takes the flock) -> readIndex -> basketNames -> selection -> the question ->
 //	unlinkat -> fsync of the basket directory -> append(state=purged)
@@ -18,7 +18,7 @@ package main
 // that get deleted: a run that asked about a snapshot and then removed whatever held those
 // names a moment later would be answering a question about a basket that no longer exists.
 // Between unlinkat and the purged record a crash leaves the record `trashed` with no object
-// behind it, which is what --fsck reports as `missing` (D3-4). The other order would leave
+// behind it, which is what --fsck reports as `missing`. The other order would leave
 // an object deleted and a record saying it could be restored, and D-10 settled that
 // indeterminacy resolves towards the user seeing the truth.
 //
@@ -29,10 +29,10 @@ package main
 //     never writes belongs to --fsck. Every one of them is refused with the reason the
 //     record is not a purge instruction: writing on the strength of a record that describes
 //     something else is how a damaged journal becomes a damaged filesystem.
-//   - a `trashed` record whose object is already gone is purged like any other (D3-25). The
+//   - a `trashed` record whose object is already gone is purged like any other. The
 //     record is what is being removed, and leaving it behind would make --fsck the mandatory
 //     sequel to every clean-up. It counts as an object in the question and contributes no
-//     bytes, because there are none to promise (D3-24, rev.30).
+//     bytes, because there are none to promise (rev.30).
 //   - the id that reaches unlinkat comes from the record, never from the operand. readIndex
 //     refuses a record whose id cannot name an object (usableObjectID), so the name has
 //     passed the one gate that decides it; checking `.`/`..`/`/` again at the point of
@@ -79,10 +79,10 @@ var olderThanUnits = [][]string{
 }
 
 // purgeMode resolves the filesystem, reads the journal and the basket under the lock,
-// selects what the command line asked for, asks the one question D3-3 defines, and hands
+// selects what the command line asked for, asks the one question it defines, and hands
 // each record to the write side.
 func purgeMode(o *options, stdin io.Reader, stdout, stderr io.Writer) int {
-	// An option given with an empty value is not an option left out (D3-11): --older-than=
+	// An option given with an empty value is not an option left out: --older-than=
 	// would select everything while looking like a filter, and X-25 refuses an empty value
 	// for the same reason --state= is refused.
 	if o.value("--older-than") {
@@ -97,7 +97,7 @@ func purgeMode(o *options, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	// FR-55's own sentence, and only for a line that named no selector at all: a selector
 	// that matched nothing is a different case, and an empty scope is a complete answer
-	// rather than a syntax problem (D3-17, the same rule --restore follows).
+	// rather than a syntax problem (the same rule --restore follows).
 	if len(o.operands) == 0 && !o.all && !o.value("--older-than") {
 		return reportError(newUsageError("--purge requires an id, --all or --older-than"), stderr)
 	}
@@ -157,7 +157,7 @@ func purgeMode(o *options, stdin io.Reader, stdout, stderr io.Writer) int {
 		failed++
 	}
 	// A recorded time that cannot be read is damage, and damage is reported rather than
-	// guessed at (D3-26). The record is not selected by --older-than, because "unreadable
+	// guessed at. The record is not selected by --older-than, because "unreadable
 	// therefore old enough" would delete objects on a guess.
 	for _, id := range damaged {
 		diagf(stderr, "index: %s has a recorded time that cannot be read; --older-than cannot judge it",
@@ -169,12 +169,12 @@ func purgeMode(o *options, stdin io.Reader, stdout, stderr io.Writer) int {
 		case o.all:
 			// One line, not silence, for an empty scope: "nothing to purge" and "I did not
 			// understand you" must not sound alike, and both exit 0 — a scope names a region
-			// rather than an object, and an empty region is a complete answer (D3-17). The
+			// rather than an object, and an empty region is a complete answer. The
 			// word is "entry", not "object": the basket may hold a file whose record is
-			// settled, and --list would have shown it a second ago (D3-29).
+			// settled, and --list would have shown it a second ago.
 			diagf(stderr, "nothing to purge: %s holds no live entry", quoteName(dirs.uidPath))
 		case o.value("--older-than"):
-			// D3-29: a filter that named nothing is not an empty basket. "holds no objects"
+			// A filter that named nothing is not an empty basket. "holds no objects"
 			// there contradicted the line --list had just shown, so the answer names the
 			// filter that selected nothing.
 			diagf(stderr, "nothing to purge: no entry older than %s", o.older)
@@ -182,18 +182,18 @@ func purgeMode(o *options, stdin io.Reader, stdout, stderr io.Writer) int {
 		return boolExit(failed > 0)
 	}
 
-	// A signal ends the run the way it ends the removal path (FR-37): the question of D3-3
+	// A signal ends the run the way it ends the removal path (FR-37): the question
 	// blocks on stdin, and a caught signal does not interrupt a blocked read on its own, so
 	// the handler has to be up before the question and stay up through the deletions.
 	stop := installStopSignal()
 	defer stop.release()
 
-	// D3-3: one question for the whole run, with the count and the size, and not one question
+	// One question for the whole run, with the count and the size, and not one question
 	// per file — `-i` already asks per object, and a second question of the same shape would
 	// make either of them useless. The answer is read by the same yesno as every other
 	// question of the program, whose default is "no".
 	//
-	// D3-28: the state gate runs before the question, so the question promises only what the
+	// the state gate runs before the question, so the question promises only what the
 	// run will do. A record it refuses is answered on stderr by the loop below, and a
 	// selection it refuses entirely has nothing to ask about: "purge 0 objects?" would be a
 	// question whose only honest answer is no, and asking it would also turn a run with
@@ -233,7 +233,7 @@ func purgeMode(o *options, stdin io.Reader, stdout, stderr io.Writer) int {
 	return boolExit(failed > 0)
 }
 
-// purgeConfirm asks D3-3's question and reports what the run ends with. The three ways of
+// purgeConfirm asks the question and reports what the run ends with. The three ways of
 // not getting a "yes" are three different endings, and taking them apart here is what keeps
 // an answer of "no" (the run did not happen, exit 0) apart from a refusal (nothing could be
 // asked, exit 1) and a signal (the run was stopped, exit 130).
@@ -267,16 +267,16 @@ func purgeConfirm(o *options, stdin io.Reader, items []purgeItem, stop *stopSign
 			return exitSignal, false
 		}
 		// "no" is not a failure: nothing was wrong with the run, the user just did not say
-		// yes, and the exit code says so (FR-13's rule, which D3-3 takes over).
+		// yes, and the exit code says so (FR-13's rule).
 		return exitOK, false
 	}
 	return exitOK, true
 }
 
-// purgeQuestion is the wording of D3-3: how many objects and how many bytes, with the
+// purgeQuestion is the wording of the question: how many objects and how many bytes, with the
 // records that have no object marked separately. They are counted because a record is what
 // is being removed, and they carry no bytes because promising to free what is already gone
-// would be a lie in the one line a person answers (D3-24, rev.30).
+// would be a lie in the one line a person answers (rev.30).
 func purgeQuestion(items []purgeItem) string {
 	objects := len(items)
 	missing := 0
@@ -340,7 +340,7 @@ func selectPurgeItems(records map[string]indexRecord, present map[string]bool,
 	}
 
 	if o.all {
-		// D3-28: --all names every live record, the way --restore --all does (D3-16). A record
+		// --all names every live record, the way --restore --all does. A record
 		// the gate cannot purge is selected anyway and answered on stderr with its reason,
 		// instead of disappearing from the run in silence: a mode that skips the user's
 		// objects without a word is the shape 3a already knew as a major.
@@ -366,7 +366,7 @@ func selectPurgeItems(records map[string]indexRecord, present map[string]bool,
 			}
 			when, err := time.Parse(time.RFC3339, rec.UTC)
 			if err != nil {
-				// D3-26: a damaged record is not "old enough". --all takes it, because --all
+				// A damaged record is not "old enough". --all takes it, because --all
 				// names the region and does not judge ages; --older-than reports it instead.
 				damaged = append(damaged, id)
 				continue
@@ -438,13 +438,13 @@ func unknownBasketIDReason(id string) string {
 // purgeableState answers what the journal says about the object. Only `trashed` is a record
 // of an object that is in the basket; every other state is answered with the reason the
 // record is not a purge instruction, because acting on the strength of a record that
-// describes something else is how a damaged journal becomes a damaged filesystem (D3-14,
+// describes something else is how a damaged journal becomes a damaged filesystem (the
 // the same rule --restore follows).
 func purgeableState(it purgeItem) error {
 	rec := it.rec
 	switch rec.State {
 	case stateStaged:
-		// D3-1: the move was journalled and did not complete. Whether the object moved is a
+		// The move was journalled and did not complete. Whether the object moved is a
 		// fact about the basket that --fsck is written to settle; --purge has no mandate to
 		// guess it, and guessing here would delete an object whose location is unknown.
 		return errors.New("operation did not complete (state staged), run --fsck")

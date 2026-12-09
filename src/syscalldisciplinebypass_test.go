@@ -176,7 +176,7 @@ func TestSyscallDisciplineGuardFailsOnBypasses(t *testing.T) {
 			ruleText: "want it in sys_linux.go",
 		},
 		{
-			// A second literal-0 swap in the primitive file must be caught by the count, not by placement (D3-35).
+			// A second literal-0 swap in the primitive file must be caught by the count, not by placement.
 			name:     "a second literal-0 renameat2 inside sys_linux.go",
 			ruleText: "want at most one",
 			patch: func(text string) string {

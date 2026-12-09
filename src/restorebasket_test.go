@@ -8,12 +8,12 @@ import (
 )
 
 // The basket as a destination: what `--restore` does when the place a record points at is
-// inside a trash directory. The rule is D3-15, arrived at from both directions — the `--to`
+// inside a trash directory. The rule is one rule for both directions — the `--to`
 // half lives in restoreto_test.go, and these are the half where the destination came out of
 // the journal instead of the command line. A rule that only guards the path the user typed
 // guards one of the two ways a destination is made.
 
-// TestRestoreRefusesARecordWhoseSourceIsInTheBasket is D3-15 arrived at from the other side.
+// TestRestoreRefusesARecordWhoseSourceIsInTheBasket is that rule arrived at from the other side.
 // The check that a destination is not the basket used to sit on the --to path only, which left
 // the second way a destination is made — the `src` of a record — unchecked. Both are the same
 // mistake: the object would be put into a directory --list scans for objects no record accounts

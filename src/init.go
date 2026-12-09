@@ -10,13 +10,13 @@ package main
 // modes applied with mkdirat+fchmod — already lives in openTrashDirs, where the
 // move path has exercised it since stage 1, and duplicating it here would be a
 // second implementation of the same safety story (NFR-3, NFR-4). What is new is
-// only the discipline around it: the root requirement (D3-41), the per-operand
-// root resolution and de-duplication (D3-40), and the -v report of what was
-// created, whose fact comes from the creating branch itself (D3-43).
+// only the discipline around it: the root requirement, the per-operand
+// root resolution and de-duplication, and the -v report of what was
+// created, whose fact comes from the creating branch itself.
 //
 // No new syscall and no new destructive primitive: openTrashDirs reaches mkdirat
 // and fchmod, both of which the product has used since stage 1, so the AC-24
-// guards and the allow-lists are untouched by this mode (D3-42).
+// guards and the allow-lists are untouched by this mode.
 
 import (
 	"errors"
@@ -36,7 +36,7 @@ func initMode(o *options, _ io.Reader, stdout, stderr io.Writer) int {
 	if len(o.operands) == 0 {
 		return reportError(newUsageError("option --init requires a path"), stderr)
 	}
-	// D3-41: the refusal comes before the first syscall, not from the kernel's EACCES.
+	// The refusal comes before the first syscall, not from the kernel's EACCES.
 	// On a directory the caller owns, mkdirat would succeed and leave a basket that
 	// FR-57 did not promise — not root:root — and a basket of the wrong owner is worse
 	// than a refusal, because the next run would trust it.
@@ -200,10 +200,10 @@ func initPathError(err error) error {
 }
 
 // initOneRoot prepares the basket of one filesystem root and prints, under -v,
-// the components that were created (D3-43). An existing basket that passes the
+// the components that were created. An existing basket that passes the
 // FR-26 checks is left as it is and nothing is printed: FR-57 calls that exit 0
 // without changes, and the success of a mode that changed nothing has nothing to
-// report (D3-18).
+// report.
 func initOneRoot(o *options, root string, stdout, stderr io.Writer) int {
 	dirs, err := openTrashDirs(root)
 	if err != nil {
@@ -216,7 +216,7 @@ func initOneRoot(o *options, root string, stdout, stderr io.Writer) int {
 	// The vfat/exfat caveat of trashdir.go: the mode bits come from the mount
 	// options, the sticky bit cannot be stored, and --init is exactly the mode whose
 	// promise is the mode bits. Silently not managing the promise is what §8 says to
-	// warn about, so the warning is the move engine's own, word for word (D3-44).
+	// warn about, so the warning is the move engine's own, word for word.
 	if dirs.stickyUnsupported != "" {
 		diagf(stderr, "warning: %s: filesystem %s does not support the sticky bit",
 			quoteName(dirs.trashPath), dirs.stickyUnsupported)

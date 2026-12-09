@@ -225,7 +225,7 @@ func TestParseArgsRefusesUnimplemented(t *testing.T) {
 	// --interactive and ---presume-input-tty (1c3, 2c), the two --preserve-root options
 	// (2d), --dry-run (2e), the selectors of --list, --restore, --purge and --fsck with
 	// --compact (3a…3d) — and 3e implemented --init, the last option this build parses.
-	// The rule is tested on a held option (D3-46): the machinery is infrastructure for
+	// The rule is tested on a held option: the machinery is infrastructure for
 	// the stages that parse more than they run, and it stays tested while nothing real
 	// is pending.
 	holdOptionPending(t, "--init")
@@ -419,7 +419,7 @@ func TestNotImplementedStandsAlone(t *testing.T) {
 	// older than 2d: the build-stage report must not grow a line telling the user to read
 	// a --help that does not describe the missing behaviour yet (mutation m21 of the 2d
 	// review dropped this half of the rule and the suite stayed green). 3e registered the
-	// last option, so the refused option is held pending for the test (D3-46): what the
+	// last option, so the refused option is held pending for the test: what the
 	// check needs is any option this build refuses, not a particular one.
 	holdOptionPending(t, "--init")
 	code, _, errOut := runRemovedStrings([]string{"--init", "/tmp"}, "")

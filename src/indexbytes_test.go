@@ -289,7 +289,7 @@ func TestIndexRefusesAnIDWithASeparator(t *testing.T) {
 	}
 }
 
-// TestIndexRefusesADotAsAnID is D3-13: `.` and `..` are not names of objects, they are the
+// TestIndexRefusesADotAsAnID: `.` and `..` are not names of objects, they are the
 // directory itself and its parent, so a record holding one cannot describe anything that
 // exists. The reader is where this ends, not the three places that use the id: `--list`
 // would otherwise print the parent directory as a missing object, and `--restore` renames

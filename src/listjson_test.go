@@ -1,6 +1,6 @@
 package main
 
-// The machine-readable half of `--list` (FR-50, D3-8), apart from the listing tests because
+// The machine-readable half of `--list` (FR-50), apart from the listing tests because
 // the questions are different: the table is read by a person who can see that a column is
 // missing, this output is read by a program that cannot. So the tests here are about the
 // field set and the exact bytes in it — a name that a decoder turns into something else is a
@@ -41,7 +41,7 @@ func TestAC19JsonCarriesNoHumanText(t *testing.T) {
 	if err := json.Unmarshal([]byte(lines[0]), &rec); err != nil {
 		t.Fatalf("the first line is not JSON (%v):\n%s", err, lines[0])
 	}
-	// The field set of D3-8: `--json` prints the record as it is, not a shorter set of it.
+	// The field set is fixed: `--json` prints the record as it is, not a shorter set of it.
 	// The list is spelled out rather than derived from the output, so that dropping a
 	// field is a failing test and not a passing one that reads fewer names.
 	for _, field := range []string{"v", "id", "src", "state", "utc", "uid", "gid", "mode",
@@ -62,7 +62,7 @@ func TestAC19JsonCarriesNoHumanText(t *testing.T) {
 // the values in `--json` are the ones the journal holds, and for an orphan the ones the
 // object holds. A listing that printed the right field names over invented numbers would
 // pass a presence test, and the numbers are the reason a script reads this output at all —
-// `mode` and `mtime` are what `--restore` promises to put back (D3-2), so whoever compares
+// `mode` and `mtime` are what `--restore` promises to put back, so whoever compares
 // a basket against a plan compares these values.
 func TestAC19JsonCarriesTheRecordValues(t *testing.T) {
 	s := newListScratch(t)

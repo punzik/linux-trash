@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// The --to destination of --restore (FR-53, D3-15): the object goes to the directory the user
+// The --to destination of --restore (FR-53): the object goes to the directory the user
 // named rather than to the one the journal recorded. These cases are apart from the round trip
 // in restore_test.go because the promise they hold is about a destination the *command line*
 // chose — it must exist, it must not be the basket, and the program must not build it.
@@ -57,7 +57,7 @@ func TestAC20RestoreToAnotherDirectory(t *testing.T) {
 	}
 }
 
-// TestRestoreToDoesNotCreateDirectories is D3-15: the mode restores an object, not a
+// TestRestoreToDoesNotCreateDirectories: the mode restores an object, not a
 // directory tree. Creating the parent would invent a location the user did not ask for and
 // would then own the permissions of.
 func TestRestoreToDoesNotCreateDirectories(t *testing.T) {

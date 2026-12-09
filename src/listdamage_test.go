@@ -260,7 +260,7 @@ func TestOrphanIsOutOfTheDefaultScope(t *testing.T) {
 	}
 }
 
-// TestJSONCarriesTheMarks is the machine half of FR-51 and of D3-1: `state` keeps the word
+// TestJSONCarriesTheMarks is the machine half of FR-51: `state` keeps the word
 // the journal wrote, and the two marks are fields of their own. A reader that had to
 // compare one string could not tell "the record says the object is here and the directory
 // disagrees" from "the record itself says the object is not here", and for an interrupted
@@ -319,7 +319,7 @@ func TestJSONCarriesTheMarks(t *testing.T) {
 	}
 
 	// 2. The same damage on a record of an interrupted operation: the journal still says
-	// `staged`, and D3-1 is the reason that word survives the mark.
+	// `staged`, and the word survives the mark for that reason.
 	staged := byID[stagedID]
 	if staged == nil || staged["state"] != stateStaged || staged["missing"] != true {
 		t.Errorf("the interrupted record lost its %q state: %v", stateStaged, staged)

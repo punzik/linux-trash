@@ -3,13 +3,13 @@ package main
 // The write side of --purge: one object, one name out of the basket. Everything that can
 // put a name out of the filesystem lives in this file, so the destructive surface of the
 // mode is a short list a reviewer can read at once rather than a trail through the selection
-// code (NFR-4, D3-5). The primitive itself is in sys_linux.go next to the other syscalls,
+// code (NFR-4). The primitive itself is in sys_linux.go next to the other syscalls,
 // for the reason renameNoReplace is there: the guard reads the flag word of a raw call at
 // the call site, and a flag that arrives through a parameter is a flag no rule can vouch
 // for. What this file decides is *which* of the two an object gets, and that is the decision
 // a reviewer has to be able to read in one place.
 //
-// The order per object is D3-4 and it is not negotiable:
+// The order per object is fixed and it is not negotiable:
 //
 //	unlinkat -> fsync of the basket directory -> append(state=purged)
 //
@@ -52,7 +52,7 @@ func purgeOne(it purgeItem, dirs *trashDirs, journal *indexJournal) error {
 	rec.UTC = ""
 
 	if !it.present {
-		// D3-25: the object is already gone and the record is what is being removed. Nothing
+		// The object is already gone and the record is what is being removed. Nothing
 		// is unlinked, so there is nothing to flush. Recheck after confirmation:
 		// a name that appeared was not covered by the original selection.
 		if _, err := fstatAt(dirs.uidFD, id); err != syscall.ENOENT {
@@ -71,7 +71,7 @@ func purgeOne(it purgeItem, dirs *trashDirs, journal *indexJournal) error {
 		return &purgeFailure{id: id, reason: err.Error()}
 	}
 
-	// D3-4: the directory is flushed before the journal is allowed to say the object is gone.
+	// The directory is flushed before the journal is allowed to say the object is gone.
 	// One flush covers a tree as well: the entries of the subdirectories are gone with them,
 	// and what remains to be made durable is the name in this directory.
 	if err := fsyncFD(dirs.uidFD); err != nil {
