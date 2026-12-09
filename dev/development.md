@@ -21,7 +21,8 @@ Stage 3 added every basket mode: `--list`, `--restore`, `--purge`, `--fsck --com
 
 Stage 4 is closed: 4a (crash test AC-14), 4c (AC-24 audit), 4d (man pages, README) and
 4e (the final gate, `GATE_EXIT=0` and 139/139, review PASS in round 2) are done; 4b
-(root-only) is deferred to stage 5, which is in progress. See [stage4.md](stage4.md),
+(root-only) was deferred to stage 5, whose four substages are done and whose final review
+passed against its §15 gate. See [stage4.md](stage4.md),
 [stage5.md](stage5.md) and [handoff.md](handoff.md).
 
 ## Build and test

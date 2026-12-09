@@ -876,8 +876,12 @@ def run_tests(mut_name):
     env = dict(os.environ)
     env["GOFLAGS"] = "-mod=mod"
     try:
+        # errors="replace": a test that prints a file name with a byte that is not UTF-8 makes
+        # the runner decode, not crash — one such row (M31, which moves the quoting of names)
+        # killed a whole matrix run with UnicodeDecodeError instead of being judged.
         r = subprocess.run(["go", "test", "./src/", counts], cwd=TREE,
-                           capture_output=True, text=True, env=env, timeout=1800)
+                           capture_output=True, text=True, errors="replace",
+                           env=env, timeout=1800)
     except subprocess.TimeoutExpired:
         return "TIMEOUT", []
     out = (r.stdout or "") + (r.stderr or "")

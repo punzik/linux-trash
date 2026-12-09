@@ -743,6 +743,10 @@ _this_suite() {
 	_check "go build -o trash ./src" go build -o trash ./src || st=1
 	_check "go test ./src/ -count=1" go test ./src/ -count=1 || st=1
 	_check "AC-21a live mount boundary" _require_tests_pass TestAC21aPurgeRefusesMountBoundaries || st=1
+	# FR-29's real-mount witness lives here and not in the `root` step (the container is uid 0
+	# without CAP_SYS_ADMIN and without a mount table of its own): a suite that skipped it
+	# would be green with the rule unproved, so it is named where a skip is red.
+	_check "FR-29/AC-11 live mounted subtree" _require_tests_pass TestMountedSubtreeRefusalOnRealMount || st=1
 	return $st
 }
 
