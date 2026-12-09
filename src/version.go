@@ -9,7 +9,7 @@ import (
 // Program identity (FR-1).
 const (
 	progName  = "trash"
-	version   = "0.1.0"
+	version   = "0.2.0"
 	programID = "linux-trash"
 )
 
