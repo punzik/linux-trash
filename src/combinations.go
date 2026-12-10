@@ -35,6 +35,7 @@ var modePairRules = []modePairRule{
 	{"--json", func(m mode) bool { return m == modeList }, "option --json requires --list"},
 	{"--all", func(m mode) bool { return m == modeList || m == modeRestore || m == modePurge },
 		"option --all requires --list, --restore or --purge"},
+	{"--all-fs", func(m mode) bool { return m == modeList }, "option --all-fs requires --list"},
 	{"--fs", func(m mode) bool { return m == modeList }, "option --fs requires --list"},
 	{"--state", func(m mode) bool { return m == modeList }, "option --state requires --list"},
 	{"--path", func(m mode) bool { return m == modeRestore }, "option --path requires --restore"},
@@ -88,6 +89,14 @@ func checkOptionConflicts(o *options) error {
 			return newUsageError("%s", r.hint)
 		}
 		return newUsageError("option %s cannot be combined with %s", r.id, ms[0].id)
+	}
+
+	// FR-60: `--all-fs` says every filesystem and `--fs` names one. A line that says both
+	// has no answer that is not a guess, so it is refused before anything is opened — the
+	// same treatment a pair of mode options gets, and for the same reason: the user has to
+	// find out from the exit status, not from which filesystem the output happened to come.
+	if o.value("--all-fs") && o.value("--fs") {
+		return newUsageError("option --all-fs cannot be combined with --fs")
 	}
 
 	// FR-52 (rev.35): an id is the value of --restore and a source path is an operand.

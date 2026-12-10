@@ -45,6 +45,7 @@ complete -c trash -l init -d 'create a trash directory in the root of a filesyst
 
 # --list selectors (FR-50).
 complete -c trash -l all -d 'every entry of this filesystem' -n '__fish_seen_argument -l list -l restore -l purge'
+complete -c trash -l all-fs -d 'the trash of every mounted filesystem' -n '__fish_seen_argument -l list'
 complete -c trash -l fs -r -d 'only the filesystem PATH belongs to' -n '__fish_seen_argument -l list'
 complete -c trash -l state -r -f -a 'staged trashed restored purged missing error orphan' -d 'only entries in this state' -n '__fish_seen_argument -l list'
 complete -c trash -l json -d 'JSONL on stdout, no human-readable text' -n '__fish_seen_argument -l list'

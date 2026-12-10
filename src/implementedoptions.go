@@ -36,6 +36,7 @@ var implementedOptions = map[string]bool{
 	"--path":                   true, // FR-52, which recorded source path to restore
 	"--to":                     true, // FR-53, the directory to restore into
 	"--all":                    true, // FR-2c, FR-50: widens --list to the whole basket
+	"--all-fs":                 true, // FR-60: the baskets of every filesystem
 	"--fs":                     true, // FR-50, whose filesystem's basket to list
 	"--state":                  true, // FR-50, the state filter of --list
 	"--json":                   true, // FR-50, JSONL out of --list

@@ -33,6 +33,7 @@ _trash()
 		args=(
 			"--list[list the trash entries of this directory]"
 			"--all[every entry of this filesystem's trash]"
+			"--all-fs[the trash of every mounted filesystem]"
 			"--fs=[only the filesystem PATH belongs to]:path:_directories"
 			"--state=[only entries in this state]:state:(staged trashed restored purged missing error orphan)"
 			"--json[JSONL on stdout, no human-readable text]"

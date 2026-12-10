@@ -1,14 +1,14 @@
 package main
 
-// The two printers of `--list` (FR-50): the human table with the summary line of D-19, and
-// the JSONL stream. They are apart from the reading of the basket because they are the part
-// a user sees and a script parses — the place where a change is a change of *output*, which
-// is the kind of change that has to be made in one file and read in one go, while the code
-// that decides which objects belong in the listing is a different question and changes for
-// different reasons.
+// The three printers of the listing: the human table with the summary line of D-19, the
+// JSONL stream, and the two of them over the baskets of several filesystems (FR-60). They
+// are apart from the reading of a basket because they are the part a user sees and a script
+// parses — the place where a change is a change of *output*, which is the kind of change
+// that has to be made in one file and read in one go, while the code that decides which
+// objects belong in the listing is a different question and changes for different reasons.
 //
-// Both printers are given the same []listItem, so the two views of one run cannot disagree
-// about what was found; what they decide separately is only how to say it.
+// All of them are given the same []listItem the reading half produced, so the views cannot
+// disagree about what was found; what they decide separately is only how to say it.
 
 import (
 	"encoding/json"
@@ -36,7 +36,23 @@ import (
 // exactly one line per object. Quoting in the table would keep the rows and change the
 // bytes, and the bytes are what NFR-8 is about.
 func writeListTable(items []listItem, trashPath string, free int64, stdout io.Writer) {
+	writeListHeader(stdout)
+	total := writeListRows(items, stdout)
+	writeListSummary(items, total, trashPath, free, stdout)
+}
+
+// writeListHeader prints the one column header of the table. It is apart from the rows
+// because FR-60 prints one header for a listing of several filesystems: the header names
+// the columns, and the columns are the same wherever the objects came from.
+func writeListHeader(stdout io.Writer) {
 	fmt.Fprintln(stdout, "ID  DATE(UTC)  TYPE  SIZE  SOURCE")
+}
+
+// writeListRows prints one line per object and returns the total size of the ones it
+// printed. The size comes back rather than being kept by the caller because the summary
+// line of D-19 and the total of FR-60 count the same thing, and two counts of one number
+// are two numbers that can disagree.
+func writeListRows(items []listItem, stdout io.Writer) int64 {
 	var total int64
 	for _, it := range items {
 		src := it.src
@@ -52,12 +68,71 @@ func writeListTable(items []listItem, trashPath string, free int64, stdout io.Wr
 		fmt.Fprintf(stdout, "%s  %s  %s  %d  %s%s\n", it.id, it.utc, it.typ, it.size, src, mark)
 		total += it.size
 	}
+	return total
+}
+
+// writeListSummary is the line of D-19: what the listing found, where the basket is, and
+// how much space the filesystem has.
+func writeListSummary(items []listItem, total int64, trashPath string, free int64, stdout io.Writer) {
 	freeText := "?"
 	if free >= 0 {
 		freeText = strconv.FormatInt(free, 10)
 	}
 	fmt.Fprintf(stdout, "%d entries, %d bytes, trash: %s, free: %s\n",
 		len(items), total, trashPath, freeText)
+}
+
+// writeListAllTable prints the human listing of several filesystems (FR-60): one header,
+// then the rows of each basket under the line of D-19 that says which basket they came
+// from, and one total at the end.
+//
+// A filesystem with no basket contributes nothing, and a listing with nothing to print
+// prints nothing. Both are FR-60's rules rather than omissions: a basket that does not
+// exist says nothing about the objects on that filesystem, and a header followed by no
+// rows and a summary naming a basket nobody listed would be the one output here that
+// reads as a fact and is not. The caller answers the empty case the way `--list` answers
+// an empty basket today.
+//
+// The total is printed only when more than one filesystem contributed. With one it would
+// repeat the line above it in different words, and the line above it already carries the
+// basket's path and the space the filesystem has.
+func writeListAllTable(baskets []fsBasket, stdout io.Writer) {
+	printed := []fsBasket{}
+	for _, b := range baskets {
+		if !b.absent {
+			printed = append(printed, b)
+		}
+	}
+	if len(printed) == 0 {
+		return
+	}
+
+	writeListHeader(stdout)
+	var entries int
+	var size int64
+	for _, b := range printed {
+		total := writeListRows(b.items, stdout)
+		writeListSummary(b.items, total, b.uidPath, b.free, stdout)
+		entries += len(b.items)
+		size += total
+	}
+	if len(printed) > 1 {
+		fmt.Fprintf(stdout, "%d entries, %d bytes, %d baskets\n", entries, size, len(printed))
+	}
+}
+
+// writeListAllJSON prints the machine-readable listing of several filesystems (FR-60).
+// The format is the one `--json` has always had, once per basket: a JSONL stream is a
+// stream of objects, and each object already names the basket it came from in `trash`, so
+// a reader that groups by that field groups correctly and a reader that does not care
+// about filesystems reads the same stream it read before.
+func writeListAllJSON(baskets []fsBasket, stdout, stderr io.Writer) int {
+	for _, b := range baskets {
+		if code := writeListJSON(b.items, b.uidPath, stdout, stderr); code != exitOK {
+			return code
+		}
+	}
+	return exitOK
 }
 
 // writeListJSON prints the machine-readable listing (FR-50): one JSON object per line and

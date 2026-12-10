@@ -83,6 +83,7 @@ type options struct {
 	// mode selection and selectors (FR-50..FR-57)
 	mode    mode
 	all     bool
+	allFS   bool // --all-fs: the baskets of every filesystem (FR-60)
 	fsPath  string
 	state   string
 	jsonOut bool
@@ -172,6 +173,7 @@ var optionTable = []optionSpec{
 	{"--fsck", "fsck", "", noValue, true, false, "FR-56"},
 	{"--init", "init", "", noValue, true, false, "FR-57"},
 	{"--all", "all", "", noValue, true, false, "FR-2c, FR-50, FR-52, FR-55"},
+	{"--all-fs", "all-fs", "", noValue, true, false, "FR-60"},
 	{"--fs", "fs", "", requiredValue, true, false, "FR-50"},
 	{"--state", "state", "", requiredValue, true, false, "FR-50"},
 	{"--json", "json", "", noValue, true, false, "FR-50"},
@@ -429,6 +431,11 @@ func (o *options) apply(id string, value string, hasValue bool) error {
 
 	case "--all":
 		o.all = true
+	case "--all-fs":
+		// FR-60: the baskets of every filesystem of the mount namespace. It carries no
+		// value and names no path, so there is nothing to resolve here: the enumeration
+		// reads the mount table itself (listall.go).
+		o.allFS = true
 	case "--path":
 		// The value is the original path a record must have been trashed from (FR-52). An
 		// empty value is refused by the mode rather than here: the parser's rule (X-25) is

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -11,28 +12,17 @@ import (
 	"testing"
 )
 
-// FR-60 (AC-29), substep 7a: which filesystems a listing covers, and the basket of each.
+// FR-60 (AC-29), substages 7a and 7b: which filesystems a listing covers, the basket of
+// each, and what the printer says about several of them.
 //
 // The enumeration is tested against a fixture table rather than the machine's own, for
 // the reason AC-29 states: which filesystems a developer happens to have mounted must not
 // decide whether the test passes. The live half — a real table, real mounts — belongs to
 // the namespace run of 7b, not to these.
 //
-// These tests are unit tests of the reading half, so they call the functions directly
-// instead of running the binary: nothing is wired into listMode yet, and a test that ran
-// the binary here would be testing a command line that does not exist.
-
-// statOf maps mount points to the device and inode they answer with. The zero Stat_t with
-// an error stands for a mount point that is gone: the stale mount of a network
-// filesystem whose directory no longer exists, which is the case FR-60 says to name.
-func statOf(dev, ino uint64, gone bool) func(string) (syscall.Stat_t, error) {
-	return func(path string) (syscall.Stat_t, error) {
-		if gone {
-			return syscall.Stat_t{}, syscall.ENOENT
-		}
-		return syscall.Stat_t{Dev: dev, Ino: ino}, nil
-	}
-}
+// They call the functions directly instead of running the binary: the option that reaches
+// this code lands in 7c, and a test that ran the binary now would be testing a command
+// line that does not exist. The end-to-end half of AC-29 is written with it.
 
 // TestDedupeFilesystemMountsKeepsOnePerFilesystem pins the rule that makes the listing one
 // basket per *filesystem*: a filesystem mounted at two points is listed once, under the
@@ -49,15 +39,16 @@ func TestDedupeFilesystemMountsKeepsOnePerFilesystem(t *testing.T) {
 		{mountPoint: "/srv/data"},
 		{mountPoint: "/var"},
 	}
+	var dir uint32 = syscall.S_IFDIR | 0o755
 	fake := func(path string) (syscall.Stat_t, error) {
 		switch path {
 		case "/":
-			return syscall.Stat_t{Dev: 8, Ino: 2}, nil
+			return syscall.Stat_t{Dev: 8, Ino: 2, Mode: dir}, nil
 		case "/srv/data":
 			// The same directory as "/": a bind mount, which is one basket with two doors.
-			return syscall.Stat_t{Dev: 8, Ino: 2}, nil
+			return syscall.Stat_t{Dev: 8, Ino: 2, Mode: dir}, nil
 		case "/var":
-			return syscall.Stat_t{Dev: 8, Ino: 3}, nil
+			return syscall.Stat_t{Dev: 8, Ino: 3, Mode: dir}, nil
 		case "/gone":
 			return syscall.Stat_t{}, syscall.ENOENT
 		}
@@ -73,6 +64,29 @@ func TestDedupeFilesystemMountsKeepsOnePerFilesystem(t *testing.T) {
 	}
 	if len(failed) != 1 || failed[0] != "/gone" {
 		t.Errorf("dedupe reported %v as unreadable, want [/gone]", failed)
+	}
+}
+
+// TestDedupeFilesystemMountsSkipsMountedFiles is the rule the live listing taught: a
+// bind-mounted *file* (/etc/hostname, /proc/interrupts) is a mount point that cannot hold
+// a basket, and the run says nothing about it. A warning per bind-mounted file would be
+// noise on every container, and treating it as unreadable would fail a run that listed
+// every basket there is.
+func TestDedupeFilesystemMountsSkipsMountedFiles(t *testing.T) {
+	entries := []mountEntry{{mountPoint: "/"}, {mountPoint: "/etc/hostname"}}
+	fake := func(path string) (syscall.Stat_t, error) {
+		if path == "/etc/hostname" {
+			return syscall.Stat_t{Dev: 8, Ino: 9, Mode: uint32(syscall.S_IFREG) | 0o644}, nil
+		}
+		return syscall.Stat_t{Dev: 8, Ino: 2, Mode: syscall.S_IFDIR | 0o755}, nil
+	}
+
+	mounts, failed := dedupeFilesystemMounts(entries, fake)
+	if len(mounts) != 1 || mounts[0] != "/" {
+		t.Errorf("dedupe kept %v, want [/]", mounts)
+	}
+	if len(failed) != 0 {
+		t.Errorf("a mounted file was reported as unreadable: %v", failed)
 	}
 }
 
@@ -188,5 +202,228 @@ func TestReadFSBasketsListsEachFilesystemsBasket(t *testing.T) {
 		if !b.absent || len(b.items) != 0 {
 			t.Errorf("%s has no basket of its own and reads as %+v, want absent and empty", b.mountPoint, b)
 		}
+	}
+}
+
+// The output of FR-60 (7b): what the printer says when a listing covers more than one
+// filesystem. These are unit tests of the printer rather than runs of the binary, because
+// the option that reaches them lands in 7c; the end-to-end half of AC-29 is written there.
+
+// listBasketOf is a basket with n objects of one byte each, at a path a test can name.
+func listBasketOf(mountPoint string, n int) fsBasket {
+	items := make([]listItem, 0, n)
+	for i := 0; i < n; i++ {
+		items = append(items, listItem{id: fmt.Sprintf("id-%d", i), src: "/src/one.txt", size: 1, state: stateTrashed})
+	}
+	return fsBasket{mountPoint: mountPoint, uidPath: mountPoint + "/" + trashDirName + "/1000",
+		items: items, free: 4096}
+}
+
+// TestWriteListAllTablePrintsOneBasketAsToday is FR-60's rule that a listing of one
+// filesystem is the listing `--list` prints today. It is checked by comparison rather
+// than by a literal: the printer of the single-filesystem case is the code that already
+// ships, and a test that spelled the bytes out would keep passing when the two drift.
+func TestWriteListAllTablePrintsOneBasketAsToday(t *testing.T) {
+	only := listBasketOf("/srv/data", 2)
+	// A filesystem with no basket of its own is skipped, so this is a listing of one.
+	baskets := []fsBasket{
+		{mountPoint: "/proc", uidPath: "/proc/" + trashDirName + "/1000", absent: true, free: 0},
+		only,
+	}
+
+	var all bytes.Buffer
+	writeListAllTable(baskets, &all)
+	var one bytes.Buffer
+	writeListTable(only.items, only.uidPath, only.free, &one)
+
+	if all.String() != one.String() {
+		t.Errorf("a listing of one filesystem does not match today's output:\nall:\n%s\none:\n%s", all.String(), one.String())
+	}
+	if strings.Contains(all.String(), "/proc") {
+		t.Errorf("a filesystem with no basket of its own is named in the output:\n%s", all.String())
+	}
+}
+
+// TestWriteListAllTableTotalsSeveralBaskets is the shape FR-60 fixes for several
+// filesystems: one header, one line of D-19 per basket, and a total at the end. The
+// negative half matters too — a total that repeated the line above it for a single
+// filesystem would say the same thing twice.
+func TestWriteListAllTableTotalsSeveralBaskets(t *testing.T) {
+	baskets := []fsBasket{listBasketOf("/srv/data", 2), listBasketOf("/var", 3)}
+
+	var out bytes.Buffer
+	writeListAllTable(baskets, &out)
+	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+	// One header, one block per basket (its rows and its line of D-19), one total.
+	if want := 1 + (2 + 1) + (3 + 1) + 1; len(lines) != want {
+		t.Fatalf("printed %d lines, want %d:\n%s", len(lines), want, out.String())
+	}
+	if lines[0] != "ID  DATE(UTC)  TYPE  SIZE  SOURCE" {
+		t.Errorf("the header is not printed once and first: %q", lines[0])
+	}
+	summary := 0
+	for _, line := range lines[1 : len(lines)-1] {
+		if strings.Contains(line, "trash: ") {
+			summary++
+			if summary == 1 && !strings.Contains(line, "/srv/data") {
+				t.Errorf("the first line of D-19 does not name its basket: %q", line)
+			}
+			if summary == 2 && !strings.Contains(line, "/var") {
+				t.Errorf("the second line of D-19 does not name its basket: %q", line)
+			}
+		}
+	}
+	if summary != 2 {
+		t.Errorf("found %d lines of D-19, want one per basket:\n%s", summary, out.String())
+	}
+	want := "5 entries, 5 bytes, 2 baskets"
+	if lines[len(lines)-1] != want {
+		t.Errorf("the last line is %q, want %q", lines[len(lines)-1], want)
+	}
+
+	var single bytes.Buffer
+	writeListAllTable([]fsBasket{listBasketOf("/srv/data", 2)}, &single)
+	if strings.Contains(single.String(), "baskets") {
+		t.Errorf("a listing of one filesystem carries a total of several:\n%s", single.String())
+	}
+}
+
+// TestWriteListAllTablePrintsNothingWhenNoBasketHasObjects is the other half of FR-60's
+// rule about a filesystem without a basket: when none of them has one, the run says
+// nothing rather than printing a header over a summary that names a basket nobody listed.
+func TestWriteListAllTablePrintsNothingWhenNoBasketHasObjects(t *testing.T) {
+	var out bytes.Buffer
+	writeListAllTable([]fsBasket{
+		{mountPoint: "/proc", uidPath: "/proc/x", absent: true, free: 0},
+		{mountPoint: "/sys", uidPath: "/sys/x", absent: true, free: 0},
+	}, &out)
+	if out.Len() != 0 {
+		t.Errorf("a listing with no basket printed %q", out.String())
+	}
+}
+
+// TestWriteListAllJSONKeepsTheStreamsFormat is FR-60's promise that `--json` does not
+// change: the same objects, each naming the basket it came from. Checked per line rather
+// than as a whole, because the point is that a reader groups by the field and not by the
+// order of the baskets.
+func TestWriteListAllJSONKeepsTheStreamsFormat(t *testing.T) {
+	baskets := []fsBasket{listBasketOf("/srv/data", 1), listBasketOf("/var", 1)}
+
+	var out bytes.Buffer
+	var stderr bytes.Buffer
+	if code := writeListAllJSON(baskets, &out, &stderr); code != exitOK {
+		t.Fatalf("writeListAllJSON exit = %d, stderr %q", code, stderr.String())
+	}
+	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("printed %d lines, want one object per basket:\n%s", len(lines), out.String())
+	}
+	for i, b := range baskets {
+		var rec map[string]any
+		if err := json.Unmarshal([]byte(lines[i]), &rec); err != nil {
+			t.Fatalf("line %d is not JSON: %v", i, err)
+		}
+		trash, _ := rec["trash"].(string)
+		if trash != b.uidPath {
+			t.Errorf("line %d names the basket %q, want %q", i, trash, b.uidPath)
+		}
+	}
+}
+
+// The end-to-end half of AC-29 (7c): the option through the command line, on a fixture
+// table. Two "filesystems" here are two directories the table declares as roots, which is
+// what the fixture is for — the objects, the journals and the baskets are the real ones
+// the program writes, and only the mount table is invented. The live half, two real
+// mounts, is the namespace run of 7d.
+
+// declareFS writes a mount table in which every path given is a filesystem root.
+func declareFS(t *testing.T, paths ...string) {
+	t.Helper()
+	st, err := lstatPath(paths[0])
+	if err != nil {
+		t.Fatalf("stat %s: %v", paths[0], err)
+	}
+	var table strings.Builder
+	for i, p := range paths {
+		fmt.Fprintf(&table, "%d 0 %s / %s rw,relatime - ext4 /dev/sda1 rw\n",
+			i+1, devString(st.Dev), escapeMountPath(p))
+	}
+	writeMountTable(t, table.String())
+}
+
+// TestAC29AllFsListsEveryFilesystemsBasket is AC-29's first sentence: a listing that
+// covers every filesystem shows what each of them holds, and the last line counts the
+// baskets. The negative halves are the other two sentences of the same AC: `--list --all`
+// still answers for one filesystem, and a filesystem without a basket contributes nothing.
+func TestAC29AllFsListsEveryFilesystemsBasket(t *testing.T) {
+	s := newListScratch(t)
+	second := filepath.Join(s.root, "second")
+	if err := os.Mkdir(second, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	empty := filepath.Join(s.root, "empty")
+	if err := os.Mkdir(empty, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// The second filesystem gets its basket by the program's own move, so its journal is
+	// the one the program writes and not a fixture written by hand.
+	declareFS(t, second)
+	writeFile(t, filepath.Join(second, "three.txt"))
+	moveTo(t, second, "three.txt")
+
+	declareFS(t, s.root, second, empty)
+	writeFile(t, filepath.Join(s.x, "one.txt"))
+	moveTo(t, s.x, "one.txt")
+
+	code, out, errOut := runFrom(t, s.x, "--list", "--all-fs")
+	if code != exitOK {
+		t.Fatalf("--list --all-fs exit = %d, stderr %q", code, errOut)
+	}
+	for _, want := range []string{"one.txt", "three.txt", "2 baskets"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("--list --all-fs does not name %s:\n%s", want, out)
+		}
+	}
+	if !strings.Contains(out, second) || !strings.Contains(out, s.root) {
+		t.Errorf("the listing does not name both baskets:\n%s", out)
+	}
+	if strings.Contains(out, empty) {
+		t.Errorf("a filesystem with no basket of its own is named:\n%s", out)
+	}
+
+	// `--all` is unchanged by FR-60: one filesystem, one line of D-19, no total.
+	code, narrow, errOut := runFrom(t, s.x, "--list", "--all")
+	if code != exitOK {
+		t.Fatalf("--list --all exit = %d, stderr %q", code, errOut)
+	}
+	if strings.Contains(narrow, "baskets") || strings.Contains(narrow, "three.txt") {
+		t.Errorf("--list --all reached past its own filesystem:\n%s", narrow)
+	}
+	if strings.Count(narrow, "trash: ") != 1 {
+		t.Errorf("--list --all printed %d lines of D-19, want one:\n%s",
+			strings.Count(narrow, "trash: "), narrow)
+	}
+}
+
+// TestAC29AllFsFailsWhenAFilesystemIsUnreadable is the second half of AC-29: the rest of
+// the listing is printed and the run still fails, because a filesystem went unlisted and
+// a script has to be able to tell.
+func TestAC29AllFsFailsWhenAFilesystemIsUnreadable(t *testing.T) {
+	s := newListScratch(t)
+	writeFile(t, filepath.Join(s.x, "one.txt"))
+	moveTo(t, s.x, "one.txt")
+	gone := filepath.Join(s.root, "gone")
+	declareFS(t, s.root, gone)
+
+	code, out, errOut := runFrom(t, s.x, "--list", "--all-fs")
+	if code == exitOK {
+		t.Errorf("--list --all-fs exited 0 with an unreadable filesystem:\n%s", out)
+	}
+	if !strings.Contains(out, "one.txt") {
+		t.Errorf("the listing did not print the filesystem it could read:\n%s", out)
+	}
+	if !strings.Contains(errOut, gone) {
+		t.Errorf("the unreadable mount point %s is not named on stderr: %q", gone, errOut)
 	}
 }

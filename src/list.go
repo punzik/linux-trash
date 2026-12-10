@@ -139,33 +139,24 @@ func destinationFD(dirs *trashDirs) int {
 	return fd
 }
 
-// listMode is the --list mode (FR-50). The order of work is the order the failures are
-// reported in: an unusable --state argument is answered before the basket is opened, a
-// basket that cannot be read is answered before the journal is, and only then does the
-// selection run.
+// listMode is the --list mode (FR-50, FR-60) and only dispatches: the argument
+// refusals are shared, the two listings are not. The order of work inside each of them
+// is the order the failures are reported in: an unusable --state argument is answered
+// before any basket is opened, a basket that cannot be read is answered before its
+// journal is, and only then does the selection run.
 func listMode(o *options, _ io.Reader, stdout, stderr io.Writer) int {
-	// The value of --state is checked when the option was *given*, not when it is
-	// non-empty: `--state=` is a given option with an empty value, and X-25 refuses an
-	// empty value rather than letting it mean "no filter" — a filter that silently
-	// selects everything is the one answer a user did not ask for.
-	if o.value("--state") && !isListState(o.state) {
-		return reportError(newArgmatchError("invalid", o.state, "--state",
-			[][]string{listStateValues}), stderr)
+	if err := checkListArgs(o); err != nil {
+		return reportError(err, stderr)
 	}
-
-	// An empty operand is refused for the reason L-5 gives for an empty option value, and
-	// it is the same accident: `--list "$FILTER"` with the variable unset arrives as one
-	// empty argument, an empty string is a substring of every recorded path, and the
-	// selection rule drops the working-directory scope as soon as an operand is given — so
-	// the command would answer about the whole basket while the user asked about the
-	// directory they are standing in. Nothing is named by an empty operand, so refusing
-	// costs the user nothing and guessing on their behalf costs the whole filter.
-	for _, op := range o.operands {
-		if op == "" {
-			return reportError(fmt.Errorf("an empty operand names no object and would list the whole basket"), stderr)
-		}
+	if o.value("--all-fs") {
+		return listAllFSMode(o, stdout, stderr)
 	}
+	return listOneFSMode(o, stdout, stderr)
+}
 
+// listOneFSMode is FR-50: the basket of one filesystem — the one --fs names, or the one
+// the working directory is on.
+func listOneFSMode(o *options, stdout, stderr io.Writer) int {
 	// The filesystem whose basket is listed: --fs names another path (FR-50), the
 	// default is the one the working directory is on. rootOf answers per path, so an
 	// unreadable mount table is not fatal here — it falls back to the device rule of
@@ -396,7 +387,11 @@ func direntNames(buf []byte) []string {
 func selectListItems(items []listItem, o *options) ([]listItem, error) {
 	out := make([]listItem, 0, len(items))
 	cwd := ""
-	scoped := len(o.operands) == 0 && !o.all
+	// FR-60: `--all-fs` answers for every filesystem and drops the working-directory
+	// scope with the filesystem boundary, the way --all does. Without that a listing of
+	// every filesystem would still show only the objects of the directory the user
+	// happens to be standing in, which is neither the option's promise nor its man page.
+	scoped := len(o.operands) == 0 && !o.all && !o.allFS
 	if scoped {
 		var err error
 		if cwd, err = workingDirectory(); err != nil {

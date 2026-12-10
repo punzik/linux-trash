@@ -75,6 +75,7 @@ var helpText = map[string]helpEntry{
 	"--fsck":       {"--fsck", "check the trash directories and their index"},
 	"--init":       {"--init", "create a filesystem's trash directory (root)"},
 	"--all":        {"--all", "every entry of this filesystem's trash"},
+	"--all-fs":     {"--all-fs", "the trash of every mounted filesystem"},
 	"--fs":         {"--fs=PATH", "only the filesystem PATH belongs to"},
 	"--state":      {"--state=STATE", "only entries in this state"},
 	"--json":       {"--json", "JSONL on stdout, no human-readable text"},

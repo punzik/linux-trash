@@ -54,6 +54,7 @@ func TestCheckOptionConflicts(t *testing.T) {
 		// FR-2c: selector options need their mode.
 		{"json alone", []string{"--json"}, "option --json requires --list"},
 		{"all alone", []string{"--all"}, "option --all requires --list, --restore or --purge"},
+		{"all-fs alone", []string{"--all-fs"}, "option --all-fs requires --list"},
 		{"state alone", []string{"--state"}, "option --state requires --list"},
 		{"path alone", []string{"--path"}, "option --path requires --restore"},
 		{"to alone", []string{"--to"}, "option --to requires --restore"},
@@ -71,6 +72,19 @@ func TestCheckOptionConflicts(t *testing.T) {
 		{"list+compact", []string{"--list", "--compact"}, "option --compact cannot be combined with --list"},
 		{"init+all", []string{"--init", "--all"}, "option --all cannot be combined with --init"},
 		{"purge+json", []string{"--purge", "--json"}, "option --json cannot be combined with --purge"},
+		// FR-60: --all-fs belongs to --list alone, and it does not sit next to the
+		// option that names one filesystem.
+		{"all-fs+list", []string{"--list", "--all-fs"}, ""},
+		{"all-fs+all", []string{"--list", "--all", "--all-fs"}, ""},
+		{"restore+all-fs", []string{"--restore", "--all-fs"},
+			"option --all-fs cannot be combined with --restore"},
+		{"purge+all-fs", []string{"--purge", "--all-fs"},
+			"option --all-fs cannot be combined with --purge"},
+		// The rule looks at presence and not at the value, so --fs is given without one
+		// here: the value belongs to the parser, and a line that names both is refused
+		// whatever the path in it was.
+		{"list+all-fs+fs", []string{"--list", "--all-fs", "--fs"},
+			"option --all-fs cannot be combined with --fs"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

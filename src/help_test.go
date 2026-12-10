@@ -158,7 +158,7 @@ func TestHelpSplitsRmOptionsFromExtensions(t *testing.T) {
 	rmOptions := []string{"-f", "-i", "-I", "--interactive", "-r", "-d", "-v",
 		"--one-file-system", "--preserve-root", "--no-preserve-root", "--help", "--version"}
 	extensions := []string{"--list", "--restore", "--purge", "--fsck", "--init", "--all",
-		"--fs", "--state", "--json", "--path", "--to", "--older-than", "--compact",
+		"--all-fs", "--fs", "--state", "--json", "--path", "--to", "--older-than", "--compact",
 		"--dry-run", "--allow-mounted-subtrees", "--fail-fast"}
 
 	var inTable, inExt []string

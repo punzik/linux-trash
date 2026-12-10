@@ -39,7 +39,7 @@ _trash()
 	# chosen yet, and the chosen one stays offered.
 	case $mode in
 	list)
-		opts=(--list --all --fs --state --json)
+		opts=(--list --all --all-fs --fs --state --json)
 		;;
 	restore)
 		opts=(--restore --all --path --to -f --force)
