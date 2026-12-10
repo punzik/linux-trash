@@ -72,11 +72,20 @@ To restore a file, run `trash` from the filesystem it was moved from.
 
 ```sh
 trash --list                       # entries from the current directory
-trash --list --all                 # the entire trash on the current filesystem
-trash --list --all --fs=/srv/data   # the trash on the filesystem containing /srv/data
+trash --list --all                 # the entire trash of this filesystem
+trash --list --all-fs              # the trash of every mounted filesystem
+trash --list --all --fs=/srv/data   # the trash of the filesystem holding /srv/data
 trash --restore notes.txt          # match the original path relative to this directory
 trash --restore --to=./recovered notes.txt  # into an existing directory
 ```
+
+`--list --all-fs` walks the mount table of your namespace and prints the
+trash of every filesystem that has one, each under its own summary line, with a
+final `<N> entries, <size> bytes, <K> baskets` line when more than one filesystem
+contributes. `--all` still means the whole trash of one filesystem, so
+`--purge --all` and the rest keep working the way they did. A filesystem whose
+root cannot be read is named on stderr and the run exits 1. A stale network mount
+can make that stat wait; `--fs=PATH` answers for one filesystem instead.
 
 To restore by ID, copy it from the listing and use `--restore=ID`. To restore a
 whole directory that you moved with `trash -r`, use its original path. If you
@@ -95,11 +104,13 @@ means the record is still there but the file is gone; `orphan` means the file
 has no active record. `trash --fsck --compact` rewrites the journal without
 deleting files from the trash.
 
-Purge works on the trash of the current filesystem. Run `trash --list --all`
-from there before purging. `trash --purge --older-than=30d`
-permanently deletes entries based on when they were moved to the trash, not when
-the files were last modified. To delete just one entry, pass its ID after
-`--purge`. If the ID belongs to a directory, the entire directory and its
+Purge works on the trash of the current filesystem, and `--purge --all` never
+reaches the other filesystems. Run `trash --list --all` from there before
+purging, or `trash --list --all-fs` to see what the other filesystems
+hold. `trash --purge --older-than=30d` permanently deletes entries based on when
+they were moved to the trash, not when the files were last modified. To delete
+just one entry, pass its ID after `--purge`. If the ID belongs to a directory,
+the entire directory and its
 contents are deleted. Purge asks once for confirmation, even for one entry.
 `-f` skips the prompt and is required when stdin is not a terminal.
 

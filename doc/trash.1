@@ -123,12 +123,21 @@ Requires root. An existing safe directory is left alone; an unsafe one is
 reported as an error. With \fB\-v\fR, print each directory created.
 .TP
 .B \-\-all
-With \fB\-\-list\fR, include entries from all directories on the selected
-filesystem. With \fB\-\-restore\fR or \fB\-\-purge\fR, select all live records in
-the trash on the current filesystem.
+With \fB\-\-list\fR, include entries from all directories of the selected
+filesystem. With \fB\-\-restore\fR or \fB\-\-purge\fR, select all live records
+in the trash on the current filesystem.
+.TP
+.B \-\-all\-\-fs
+With \fB\-\-list\fR, list the trash of every filesystem mounted in this mount
+namespace, one filesystem after another, and drop the working-directory scope.
+A filesystem without a
+.I .trash
+is skipped; a filesystem whose root cannot be read is reported on stderr and
+makes the exit status 1. Not accepted with \fB\-\-restore\fR, \fB\-\-purge\fR or
+\fB\-\-fs\fR.
 .TP
 .BI \-\-fs= PATH
-With \fB\-\-list\fR, use the filesystem containing the existing PATH.
+With \fB\-\-list\fR, use only the filesystem containing the existing PATH.
 .TP
 .BI \-\-state= STATE
 With \fB\-\-list\fR, filter by state: \fBstaged\fR, \fBtrashed\fR,
