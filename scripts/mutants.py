@@ -445,14 +445,48 @@ MUTANTS = [
      '\t\t\t"trash": trashPath,', ""),
     # L-20: an empty operand. The accident is `--list "$FILTER"` with the variable unset:
     # the empty string is a substring of every path, and giving an operand switches off the
-    # working-directory scope, so the command answers about the whole basket.
-    ("M51-list-accepts-an-empty-operand", "src/list.go",
-     '\t\tif op == "" {\n\t\t\treturn reportError(fmt.Errorf("an empty operand names no object and would list the whole basket"), stderr)',
-     '\t\tif false && op == "" {\n\t\t\treturn reportError(fmt.Errorf("an empty operand names no object and would list the whole basket"), stderr)', ""),
+    # working-directory scope, so the command answers about the whole basket. The check is in
+    # checkListArgs, which both listings share: `--all-fs` has to refuse the same accident,
+    # and a refusal two files have to agree on lives in one of them.
+    ("M51-list-accepts-an-empty-operand", "src/listall.go",
+     '\t\tif op == "" {\n\t\t\treturn fmt.Errorf("an empty operand names no object and would list the whole basket")',
+     '\t\tif false && op == "" {\n\t\t\treturn fmt.Errorf("an empty operand names no object and would list the whole basket")', ""),
 
     ("M52-list-sorted-by-source-not-id", "src/list.go",
      'sort.Slice(items, func(i, j int) bool { return items[i].id < items[j].id })',
      'sort.Slice(items, func(i, j int) bool { return items[i].src < items[j].src })', ""),
+    # Stage 7 (FR-60, `--all-fs`): the enumeration and its output. Each row is a way the
+    # listing could answer a question the user did not ask: name a filesystem twice, count
+    # one basket as several, or let a mount point that cannot hold a basket through as one.
+    ("M156-all-fs-dedupes-by-device-only", "src/listall.go",
+     '\t\tkey := [2]uint64{st.Dev, st.Ino}',
+     '\t\tkey := [2]uint64{st.Dev, 0}', ""),
+    ("M157-all-fs-accepts-a-mounted-file-as-a-root", "src/listall.go",
+     '\t\tif st.Mode&syscall.S_IFMT != syscall.S_IFDIR {',
+     '\t\tif false {', ""),
+    # The FR-20 fallback: the device rule answers "which filesystem is this path on", and
+    # a listing that used it would name one filesystem with exit 0 and say nothing about
+    # the rest — the same lie a silent fallback tells in --list today, only wider.
+    ("M158-all-fs-falls-back-to-one-filesystem", "src/listall.go",
+     '\t\treturn nil, false, fmt.Errorf("the mount table names no mount point")',
+     '\t\treturn []string{"."}, false, nil', ""),
+    ("M159-all-fs-prints-a-total-for-one-basket", "src/listprint.go",
+     '\tif len(printed) > 1 {',
+     '\tif len(printed) >= 0 {', ""),
+    ("M160-all-fs-forgets-a-filesystem-went-unlisted", "src/listall.go",
+     '\t\t\tdiagf(stderr, "warning: cannot read the basket of %s: %v", quoteName(mountPoint), err)\n\t\t\tdegraded = true',
+     '\t\t\tdiagf(stderr, "warning: cannot read the basket of %s: %v", quoteName(mountPoint), err)', ""),
+    ("M161-all-fs-lists-the-objects-of-the-working-directory", "src/list.go",
+     '\tscoped := len(o.operands) == 0 && !o.all && !o.allFS',
+     '\tscoped := len(o.operands) == 0 && !o.all', ""),
+    # The exit status of a partially unreadable namespace. The pattern is the guard itself
+    # and not the call inside the branch: removing the call leaves the guard to say 1 and
+    # the property survives, so a row aimed there would measure the printer instead. The
+    # guard stays and only its status changes — `if false` would not compile, since the
+    # flag it reads would then be unused.
+    ("M162-all-fs-degraded-exits-zero", "src/listall.go",
+     '\tif degraded {\n\t\treturn exitFailure\n\t}',
+     '\tif degraded {\n\t\treturn exitOK\n\t}', ""),
 
     # 3b — --restore. Every one of these is a way the mode could write somewhere the user did
     # not ask for, or say nothing when it did not write at all.

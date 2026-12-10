@@ -147,34 +147,42 @@ func listAllFSMode(o *options, stdout, stderr io.Writer) int {
 		baskets[i].items = items
 	}
 
+	// The exit status is decided once, after either printer has run. FR-60 states the rule
+	// without limiting it to the human table: a filesystem that went unlisted is named on
+	// stderr and the run fails, because a script reading the exit status has to be able to
+	// tell — and a script reading the JSONL stream is exactly the script that would take a
+	// partial listing for a complete one.
+	code := exitOK
 	if o.jsonOut {
-		// FR-60 leaves --json alone: the stream is the same JSONL, and each object
-		// already names the basket it came from. A filesystem with no basket
-		// contributes no lines, which is what it contributes to the table as well.
-		return writeListAllJSON(baskets, stdout, stderr)
-	}
-
-	printed := 0
-	for _, b := range baskets {
-		if !b.absent {
-			printed++
+		// FR-60 leaves the *stream* alone: the same JSONL, and each object already names
+		// the basket it came from. A filesystem with no basket contributes no lines,
+		// which is what it contributes to the table as well.
+		code = writeListAllJSON(baskets, stdout, stderr)
+	} else {
+		printed := 0
+		for _, b := range baskets {
+			if !b.absent {
+				printed++
+			}
+		}
+		if printed == 0 {
+			// No filesystem has a basket, so the answer is the one `--list` gives for a
+			// filesystem without one: a header and a summary that says there is nothing
+			// here and where the basket would be. Printing nothing instead would leave the
+			// user with the warnings on stderr and no line saying what was found.
+			//
+			// Its status is kept rather than dropped: the fallback answers for the working
+			// directory, and the working directory can be gone — an error there is an
+			// error of the run and must not be answered with 0.
+			code = listOneFSMode(o, stdout, stderr)
+		} else {
+			writeListAllTable(baskets, stdout)
 		}
 	}
-	if printed == 0 {
-		// No filesystem has a basket, so the answer is the one `--list` gives for a
-		// filesystem without one: a header and a summary that says there is nothing
-		// here and where the basket would be. Printing nothing instead would leave the
-		// user with the warnings on stderr and no line saying what was found.
-		listOneFSMode(o, stdout, stderr)
-	} else {
-		writeListAllTable(baskets, stdout)
-	}
 	if degraded {
-		// FR-60: the listing is printed and the run still fails, because a filesystem
-		// went unlisted and a script reading the exit status has to be able to tell.
 		return exitFailure
 	}
-	return exitOK
+	return code
 }
 
 // fsBasket is one filesystem's basket as FR-60 reads it: what the listing would print for

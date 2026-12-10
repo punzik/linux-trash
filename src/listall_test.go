@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -205,131 +204,6 @@ func TestReadFSBasketsListsEachFilesystemsBasket(t *testing.T) {
 	}
 }
 
-// The output of FR-60 (7b): what the printer says when a listing covers more than one
-// filesystem. These are unit tests of the printer rather than runs of the binary, because
-// the option that reaches them lands in 7c; the end-to-end half of AC-29 is written there.
-
-// listBasketOf is a basket with n objects of one byte each, at a path a test can name.
-func listBasketOf(mountPoint string, n int) fsBasket {
-	items := make([]listItem, 0, n)
-	for i := 0; i < n; i++ {
-		items = append(items, listItem{id: fmt.Sprintf("id-%d", i), src: "/src/one.txt", size: 1, state: stateTrashed})
-	}
-	return fsBasket{mountPoint: mountPoint, uidPath: mountPoint + "/" + trashDirName + "/1000",
-		items: items, free: 4096}
-}
-
-// TestWriteListAllTablePrintsOneBasketAsToday is FR-60's rule that a listing of one
-// filesystem is the listing `--list` prints today. It is checked by comparison rather
-// than by a literal: the printer of the single-filesystem case is the code that already
-// ships, and a test that spelled the bytes out would keep passing when the two drift.
-func TestWriteListAllTablePrintsOneBasketAsToday(t *testing.T) {
-	only := listBasketOf("/srv/data", 2)
-	// A filesystem with no basket of its own is skipped, so this is a listing of one.
-	baskets := []fsBasket{
-		{mountPoint: "/proc", uidPath: "/proc/" + trashDirName + "/1000", absent: true, free: 0},
-		only,
-	}
-
-	var all bytes.Buffer
-	writeListAllTable(baskets, &all)
-	var one bytes.Buffer
-	writeListTable(only.items, only.uidPath, only.free, &one)
-
-	if all.String() != one.String() {
-		t.Errorf("a listing of one filesystem does not match today's output:\nall:\n%s\none:\n%s", all.String(), one.String())
-	}
-	if strings.Contains(all.String(), "/proc") {
-		t.Errorf("a filesystem with no basket of its own is named in the output:\n%s", all.String())
-	}
-}
-
-// TestWriteListAllTableTotalsSeveralBaskets is the shape FR-60 fixes for several
-// filesystems: one header, one line of D-19 per basket, and a total at the end. The
-// negative half matters too — a total that repeated the line above it for a single
-// filesystem would say the same thing twice.
-func TestWriteListAllTableTotalsSeveralBaskets(t *testing.T) {
-	baskets := []fsBasket{listBasketOf("/srv/data", 2), listBasketOf("/var", 3)}
-
-	var out bytes.Buffer
-	writeListAllTable(baskets, &out)
-	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
-	// One header, one block per basket (its rows and its line of D-19), one total.
-	if want := 1 + (2 + 1) + (3 + 1) + 1; len(lines) != want {
-		t.Fatalf("printed %d lines, want %d:\n%s", len(lines), want, out.String())
-	}
-	if lines[0] != "ID  DATE(UTC)  TYPE  SIZE  SOURCE" {
-		t.Errorf("the header is not printed once and first: %q", lines[0])
-	}
-	summary := 0
-	for _, line := range lines[1 : len(lines)-1] {
-		if strings.Contains(line, "trash: ") {
-			summary++
-			if summary == 1 && !strings.Contains(line, "/srv/data") {
-				t.Errorf("the first line of D-19 does not name its basket: %q", line)
-			}
-			if summary == 2 && !strings.Contains(line, "/var") {
-				t.Errorf("the second line of D-19 does not name its basket: %q", line)
-			}
-		}
-	}
-	if summary != 2 {
-		t.Errorf("found %d lines of D-19, want one per basket:\n%s", summary, out.String())
-	}
-	want := "5 entries, 5 bytes, 2 baskets"
-	if lines[len(lines)-1] != want {
-		t.Errorf("the last line is %q, want %q", lines[len(lines)-1], want)
-	}
-
-	var single bytes.Buffer
-	writeListAllTable([]fsBasket{listBasketOf("/srv/data", 2)}, &single)
-	if strings.Contains(single.String(), "baskets") {
-		t.Errorf("a listing of one filesystem carries a total of several:\n%s", single.String())
-	}
-}
-
-// TestWriteListAllTablePrintsNothingWhenNoBasketHasObjects is the other half of FR-60's
-// rule about a filesystem without a basket: when none of them has one, the run says
-// nothing rather than printing a header over a summary that names a basket nobody listed.
-func TestWriteListAllTablePrintsNothingWhenNoBasketHasObjects(t *testing.T) {
-	var out bytes.Buffer
-	writeListAllTable([]fsBasket{
-		{mountPoint: "/proc", uidPath: "/proc/x", absent: true, free: 0},
-		{mountPoint: "/sys", uidPath: "/sys/x", absent: true, free: 0},
-	}, &out)
-	if out.Len() != 0 {
-		t.Errorf("a listing with no basket printed %q", out.String())
-	}
-}
-
-// TestWriteListAllJSONKeepsTheStreamsFormat is FR-60's promise that `--json` does not
-// change: the same objects, each naming the basket it came from. Checked per line rather
-// than as a whole, because the point is that a reader groups by the field and not by the
-// order of the baskets.
-func TestWriteListAllJSONKeepsTheStreamsFormat(t *testing.T) {
-	baskets := []fsBasket{listBasketOf("/srv/data", 1), listBasketOf("/var", 1)}
-
-	var out bytes.Buffer
-	var stderr bytes.Buffer
-	if code := writeListAllJSON(baskets, &out, &stderr); code != exitOK {
-		t.Fatalf("writeListAllJSON exit = %d, stderr %q", code, stderr.String())
-	}
-	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
-	if len(lines) != 2 {
-		t.Fatalf("printed %d lines, want one object per basket:\n%s", len(lines), out.String())
-	}
-	for i, b := range baskets {
-		var rec map[string]any
-		if err := json.Unmarshal([]byte(lines[i]), &rec); err != nil {
-			t.Fatalf("line %d is not JSON: %v", i, err)
-		}
-		trash, _ := rec["trash"].(string)
-		if trash != b.uidPath {
-			t.Errorf("line %d names the basket %q, want %q", i, trash, b.uidPath)
-		}
-	}
-}
-
 // The end-to-end half of AC-29 (7c): the option through the command line, on a fixture
 // table. Two "filesystems" here are two directories the table declares as roots, which is
 // what the fixture is for — the objects, the journals and the baskets are the real ones
@@ -425,5 +299,89 @@ func TestAC29AllFsFailsWhenAFilesystemIsUnreadable(t *testing.T) {
 	}
 	if !strings.Contains(errOut, gone) {
 		t.Errorf("the unreadable mount point %s is not named on stderr: %q", gone, errOut)
+	}
+
+	// The same rule for the other way a filesystem goes unreadable: its basket is there and
+	// cannot be read. This case is separate from the one above on purpose — with `gone` in
+	// the table the run is degraded either way, so it cannot tell whether *this* branch
+	// reports what it found. Here the only broken thing is the basket.
+	s2 := newListScratch(t)
+	writeFile(t, filepath.Join(s2.x, "one.txt"))
+	moveTo(t, s2.x, "one.txt")
+	bad := filepath.Join(s2.root, "bad")
+	if err := os.Mkdir(bad, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bad, trashDirName), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	declareFS(t, s2.root, bad)
+
+	code, out, errOut = runFrom(t, s2.x, "--list", "--all-fs")
+	if code == exitOK {
+		t.Errorf("--list --all-fs exited 0 with a basket that cannot be read:\n%s", out)
+	}
+	if !strings.Contains(out, "one.txt") {
+		t.Errorf("the listing did not print the filesystem whose basket it could read:\n%s", out)
+	}
+	if !strings.Contains(errOut, bad) {
+		t.Errorf("the filesystem with the unreadable basket %s is not named on stderr: %q", bad, errOut)
+	}
+
+	// The same rule reaches the machine-readable stream, and that is the case worth its
+	// own run: a script consuming JSONL is the reader that would take a partial listing
+	// for a complete one when the exit status said nothing about it.
+	code, out, errOut = runFrom(t, s2.x, "--list", "--all-fs", "--json")
+	if code == exitOK {
+		t.Errorf("--list --all-fs --json exited 0 with a basket that cannot be read:\n%s", out)
+	}
+	if !strings.Contains(out, "one.txt") {
+		t.Errorf("--list --all-fs --json did not print the filesystem it could read:\n%s", out)
+	}
+	if !strings.Contains(errOut, bad) {
+		t.Errorf("--list --all-fs --json does not name the broken filesystem on stderr: %q", errOut)
+	}
+}
+
+// TestAC29AllFsFiltersEachBasketsObjects is FR-60's last sentence: operands and --state
+// filter the listing as they do for one filesystem, and they filter it per basket — the
+// objects of the other filesystems are still there, and their summaries still count what
+// they counted.
+func TestAC29AllFsFiltersEachBasketsObjects(t *testing.T) {
+	s := newListScratch(t)
+	second := filepath.Join(s.root, "second")
+	if err := os.Mkdir(second, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	declareFS(t, second)
+	writeFile(t, filepath.Join(second, "three.txt"))
+	moveTo(t, second, "three.txt")
+
+	declareFS(t, s.root, second)
+	writeFile(t, filepath.Join(s.x, "one.txt"))
+	moveTo(t, s.x, "one.txt")
+	writeFile(t, filepath.Join(s.x, "four.txt"))
+	moveTo(t, s.x, "four.txt")
+
+	// An operand selects by substring, so this names one object on the first filesystem
+	// and the object on the second is unaffected.
+	code, out, errOut := runFrom(t, s.x, "--list", "--all-fs", "four")
+	if code != exitOK {
+		t.Fatalf("--list --all-fs four exit = %d, stderr %q", code, errOut)
+	}
+	if !strings.Contains(out, "four.txt") {
+		t.Errorf("the operand did not select the object it names:\n%s", out)
+	}
+	if strings.Contains(out, "three.txt") {
+		t.Errorf("the operand selected an object on another filesystem:\n%s", out)
+	}
+
+	// --state keeps only what it names, on every filesystem at once.
+	code, byState, errOut := runFrom(t, s.x, "--list", "--all-fs", "--state=trashed")
+	if code != exitOK {
+		t.Fatalf("--list --all-fs --state=trashed exit = %d, stderr %q", code, errOut)
+	}
+	if !strings.Contains(byState, "four.txt") || !strings.Contains(byState, "three.txt") {
+		t.Errorf("--state=trashed did not keep the trashed objects of both filesystems:\n%s", byState)
 	}
 }

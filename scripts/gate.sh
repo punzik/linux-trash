@@ -747,6 +747,11 @@ _this_suite() {
 	# without CAP_SYS_ADMIN and without a mount table of its own): a suite that skipped it
 	# would be green with the rule unproved, so it is named where a skip is red.
 	_check "FR-29/AC-11 live mounted subtree" _require_tests_pass TestMountedSubtreeRefusalOnRealMount || st=1
+	# AC-29's live witness, for the same reason: FR-60 enumerates the mount table, and a
+	# suite that skipped this would be green with the enumeration unproved on real
+	# filesystems. The fixture tests of listall_test.go cover the reading half on any
+	# machine; this is the half that needs two real mounts.
+	_check "FR-60/AC-29 live two-filesystem listing" _require_tests_pass TestAC29AllFsOnRealMounts || st=1
 	# FR-59/AC-28: the completion scripts are shell code, and the shells they are written
 	# for are part of this image. A missing zsh or fish would make the tests skip, and a
 	# skip here is the shape that reports a check which did not happen.
