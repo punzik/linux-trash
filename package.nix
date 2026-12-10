@@ -13,12 +13,12 @@
 
 buildGoModule rec {
   pname = "trash";
-  version = "0.2.0";
+  version = "0.2.1";
 
   src = fetchgit {
     url = "https://git.embddr.xyz/np/linux-trash.git";
-    rev = "b0d0f7936797e24dc190b80fcd08f8c0b661b91e";
-    hash = "sha256-y0aLgJnqYfTdREPVqsKiB+KI68mrNg8Dg2+iZPNmMZY=";
+    rev = "643a87297fdd7889ef03b26c43b336bd4e4e9289";
+    hash = "sha256-ODrVshkxYHhgTYvAcmBNXGFi4/3TiBXGYJndlnKUPbo=";
   };
 
   # The main package lives in src/, the repository root holds only packaging.
